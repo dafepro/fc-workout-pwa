@@ -229,9 +229,14 @@ describe("development Lounge items", () => {
       11,
     );
     expect(props.every(({ kind }) => kind === "lounge_prop")).toBe(true);
-    expect(props.every(({ imageSrc }) => imageSrc?.includes("-v1."))).toBe(
-      true,
-    );
+    for (const prop of props) {
+      if (prop.id === "mini-goal") {
+        expect(prop.model).toBe("mini-goal");
+        expect(prop.imageSrc).toBeUndefined();
+      } else {
+        expect(prop.imageSrc).toContain("-v1.");
+      }
+    }
 
     const combinations = props.map((prop) => {
       const definition = loungeItemDefinitions.find(

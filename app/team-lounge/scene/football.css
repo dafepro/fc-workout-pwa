@@ -1,0 +1,97 @@
+.team-lounge__placed-item--item {
+  /* Keep oversized art centered on the collider and fixed-size edit target. */
+  grid-template: 100% / 100%;
+}
+
+.team-lounge__placed-item .team-lounge__goal-counter {
+  top: calc(50% - var(--lounge-item-art-height, 3.5rem) / 2 - 0.15rem);
+}
+
+.lounge-football-model,
+.lounge-football-wake {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.lounge-football-wake {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--lounge-item-art-width);
+  height: var(--lounge-item-art-height);
+}
+
+.lounge-football-rays {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lounge-football-keeper[data-lean="1"] {
+    --lean: 1;
+  }
+
+  .lounge-football-keeper[data-lean="-1"] {
+    --lean: -1;
+  }
+
+  .lounge-keeper-torso {
+    transform-origin: 90px 93px;
+    transform: rotate(calc(var(--lean, 0) * 11deg));
+    transition: transform 120ms ease-out;
+  }
+
+  .lounge-keeper-eyes {
+    transform: translateX(calc(var(--lean, 0) * 4px));
+    transition: transform 70ms ease-out;
+  }
+
+  .lounge-keeper-arm {
+    transition: transform 100ms ease-out;
+    transform-origin: 13px 0;
+    transform-box: view-box;
+  }
+
+  [data-lean="1"] .lounge-keeper-arm[data-side="1"],
+  [data-lean="-1"] .lounge-keeper-arm[data-side="-1"] {
+    transform: rotate(-16deg);
+  }
+
+  [data-lean="1"] .lounge-keeper-arm[data-side="-1"],
+  [data-lean="-1"] .lounge-keeper-arm[data-side="1"] {
+    transform: rotate(31deg);
+  }
+
+  .lounge-football-net--scored {
+    transform-origin: 90px 12px;
+    animation: lounge-net-snap 460ms ease-out;
+  }
+
+  .lounge-football-net--scored .lounge-football-rays {
+    animation: lounge-net-rays 420ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lounge-football-wake {
+    display: none;
+  }
+}
+
+@keyframes lounge-net-snap {
+  20% {
+    transform: scale(1.04, 0.65);
+  }
+  48% {
+    transform: scale(0.98, 1.14);
+  }
+  73% {
+    transform: scale(1, 0.94);
+  }
+}
+
+@keyframes lounge-net-rays {
+  12%,
+  60% {
+    opacity: 1;
+  }
+}

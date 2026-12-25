@@ -272,6 +272,22 @@ test("development exposes the prize props and nearby avatars scatter the pond du
       lounge.getByRole("button", { name: `Choose ${label} item` }),
     ).toBeAttached();
   }
+  for (const label of ["Mini goal", "Robot goalie"]) {
+    const model = lounge
+      .getByRole("button", { name: `Choose ${label} item` })
+      .locator("svg.lounge-football-model");
+    await expect(model).toBeVisible();
+    const offset = await model.evaluate((node: SVGSVGElement) => {
+      const art = node.getBBox();
+      const frame = node.viewBox.baseVal;
+      return {
+        x: (art.x + art.width / 2 - frame.x) / frame.width - 0.5,
+        y: (art.y + art.height / 2 - frame.y) / frame.height - 0.5,
+      };
+    });
+    expect(Math.abs(offset.x), label).toBeLessThanOrEqual(0.03);
+    expect(Math.abs(offset.y), label).toBeLessThanOrEqual(0.03);
+  }
   const pickerBumper = lounge
     .getByRole("button", { name: "Choose Pinball bumper item" })
     .locator(".team-lounge__bumper-sprite > i");
@@ -334,6 +350,27 @@ test("development exposes the prize props and nearby avatars scatter the pond du
       { timeout: 10_000 },
     )
     .toBeGreaterThan(0.05);
+  // The pond was placed exactly under the player to exercise the ducks.
+  // Walk off it before trying to edit through the avatar's drag target.
+  const avatar = lounge.locator(".team-lounge__avatar-grab-target");
+  const grab = (await avatar.boundingBox())!;
+  await page.mouse.move(grab.x + grab.width / 2, grab.y + grab.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    grab.x + grab.width / 2,
+    grab.y + grab.height / 2 - 85,
+    { steps: 25 },
+  );
+  await page.mouse.up();
+  await expect
+    .poll(async () =>
+      Number(
+        await lounge
+          .getByLabel("Interactive lounge canvas")
+          .getAttribute("data-player-y"),
+      ),
+    )
+    .toBeLessThan(72);
   await pond.click();
   const editablePond = lounge.getByRole("button", {
     name: "Duck pond item, yours; drag to move",
@@ -753,7 +790,6 @@ test("the consolidated Team view opens the canonical canvas Lounge at 320 pixels
   await expect(lounge).toBeVisible();
   const stage = lounge.getByLabel("Interactive lounge canvas");
   await expect(stage).toBeVisible();
-  await stage.scrollIntoViewIfNeeded();
   await expect(stage.locator("canvas")).toBeVisible({
     timeout: loungePerformanceBudget.latency.automatedReadyCeilingMs,
   });
@@ -761,6 +797,7 @@ test("the consolidated Team view opens the canonical canvas Lounge at 320 pixels
     "data-canvas-state",
     "ready",
   );
+  await stage.scrollIntoViewIfNeeded();
   expect(Date.now() - canvasLoadStartedAt).toBeLessThanOrEqual(
     loungePerformanceBudget.latency.automatedReadyCeilingMs,
   );
@@ -1368,8 +1405,12 @@ test("the ball cannon visibly fuses before its high-speed launch and the avatar 
     return item;
   };
 
-  await place("Mini goal", 58, 80);
+  const goal = await place("Mini goal", 58, 80);
+  await expect(goal.locator(".lounge-football-net")).toBeVisible();
   const cannon = await place("Ball cannon", 77, 98);
+  const wake = lounge
+    .getByRole("img", { name: "Beach ball item" })
+    .locator(".lounge-football-wake");
 
   await stage.evaluate((element) => {
     let previous = Number(element.getAttribute("data-ball-x"));
@@ -1426,12 +1467,17 @@ test("the ball cannon visibly fuses before its high-speed launch and the avatar 
   expect(Number(await stage.getAttribute("data-ball-x"))).toBeLessThan(84);
   await page.waitForTimeout(250);
   await expect(cannon).toHaveAttribute("data-cannon-fuse", "true");
+  await expect(wake).toHaveCount(0);
   expect(Number(await stage.getAttribute("data-ball-x"))).toBeLessThan(84);
   await expect
     .poll(async () => Number(await stage.getAttribute("data-ball-x")), {
       timeout: 10_000,
     })
     .toBeGreaterThan(86);
+  await expect(wake).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(wake).toBeHidden();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect
     .poll(async () =>
       Number(await stage.getAttribute("data-e2e-ball-max-step")),
@@ -1443,6 +1489,21 @@ test("the ball cannon visibly fuses before its high-speed launch and the avatar 
   await expect
     .poll(async () => Number(await stage.getAttribute("data-player-x")))
     .toBeGreaterThan(72);
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  const frame = goal.locator(".lounge-football-model");
+  await expect
+    .poll(() => frame.evaluate((node) => node.getBoundingClientRect().width))
+    .toBeGreaterThan(65);
+  const error = await frame.evaluate((node) => {
+    const art = node.getBoundingClientRect();
+    const target = node.parentElement!.getBoundingClientRect();
+    return Math.hypot(
+      art.x + art.width / 2 - target.x - target.width / 2,
+      art.y + art.height / 2 - target.y - target.height / 2,
+    );
+  });
+  expect(error).toBeLessThan(0.5);
 });
 
 test.describe("touch placement", () => {

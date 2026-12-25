@@ -19,17 +19,21 @@ import {
 } from "./lounge-editor-geometry";
 import type { LoungeItemChoice } from "./lounge-items";
 import { LoungeItemArt } from "./LoungeItemArt";
+import { BallWake, type BallMotion } from "./scene/FootballArt";
 
 export interface LoungeEditableItem {
   entityID: string;
   label: string;
   glyph: string;
   imageSrc?: string;
+  model?: LoungeItemChoice["model"];
   kind: LoungeItemChoice["kind"];
   editable: boolean;
   owner: "current" | "teammate" | "system";
   itemRevision: number;
   goalScore?: number;
+  keeperLean?: number;
+  ballMotion?: BallMotion;
   duckFlock?: Readonly<{ heading: number; intensity: number }>;
   hammockOccupied?: boolean;
   hammockOccupantID?: string;
@@ -201,9 +205,11 @@ export function LoungeItemEditor({
           item.goalScore === undefined
             ? undefined
             : copy.teamLounge.goalScore(item.goalScore);
+        const ball = selectedItem ? undefined : item.ballMotion;
+        const rotation = ball?.spin ?? item.transform.rotation;
         const style = {
           ...loungeItemCenterStyle(screen),
-          transform: `translate3d(var(--lounge-item-center-x), var(--lounge-item-center-y), 0) translate(-50%, -50%) rotate(${item.transform.rotation}rad) scale(${item.transform.scale})`,
+          transform: `translate3d(var(--lounge-item-center-x), var(--lounge-item-center-y), 0) translate(-50%, -50%) rotate(${rotation}rad) scale(${item.transform.scale})`,
           zIndex: item.visualLayer,
           ...(item.visualSize
             ? {
@@ -224,6 +230,7 @@ export function LoungeItemEditor({
           : label;
         const content = (
           <>
+            {paintArtwork && ball ? <BallWake {...ball} /> : null}
             {paintArtwork || item.kind === "lounge_stamp" ? (
               <LoungeItemArt item={item} decorative playBehaviorAnimation />
             ) : null}

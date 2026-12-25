@@ -1,11 +1,14 @@
 import type { CSSProperties } from "react";
 
 import type { LoungeItemChoice } from "./lounge-items";
+import { MiniGoal, RobotGoalie } from "./scene/FootballArt";
 
 type LoungeItemArtSource = Pick<
   LoungeItemChoice,
-  "artOffset" | "glyph" | "imageSrc" | "kind" | "label"
+  "artOffset" | "glyph" | "imageSrc" | "kind" | "label" | "model"
 > & {
+  goalScore?: number;
+  keeperLean?: number;
   duckFlock?: Readonly<{ heading: number; intensity: number }>;
   hammockOccupied?: boolean;
   bumperSequence?: number;
@@ -32,6 +35,26 @@ export function LoungeItemArt({
         "--lounge-art-offset-y": `${item.artOffset.yPercent}%`,
       } as CSSProperties)
     : undefined;
+  if (item.model) {
+    const playing = playBehaviorAnimation && presentation === "scene";
+    return (
+      <svg
+        className={`${className} lounge-football-model`}
+        viewBox={item.model === "mini-goal" ? "0 0 180 110" : "0 0 180 140"}
+        role={decorative ? undefined : "img"}
+        aria-label={decorative ? undefined : item.label}
+        aria-hidden={decorative || undefined}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      >
+        {item.model === "mini-goal" ? (
+          <MiniGoal score={playing ? (item.goalScore ?? 0) : 0} />
+        ) : (
+          <RobotGoalie lean={playing ? (item.keeperLean ?? 0) : 0} />
+        )}
+      </svg>
+    );
+  }
   if (item.imageSrc === "/team-lounge/items/duck-pond-v1.png") {
     const heading = item.duckFlock?.heading ?? 0;
     const intensity = item.duckFlock?.intensity ?? 0;

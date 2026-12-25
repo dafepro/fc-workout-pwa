@@ -17,6 +17,7 @@ interface LoungeItemChoiceBase {
   label: string;
   glyph: string;
   imageSrc?: string;
+  model?: "mini-goal" | "robot-goalie";
   definitionId: string;
   definitionVersion: number;
   source: "included" | "earned";
@@ -344,7 +345,6 @@ const compositeItemSpecs: CompositeItemSpec[] = [
     label: "Mini goal",
     glyph: "🥅",
     size: { width: 18, height: 11 },
-    artOffset: { xPercent: -3, yPercent: 0 },
     capabilities: ["collision", "behavior"],
     colliders: [
       { ...solidRect("left-post", 2, 10), offset: { x: -7.5, y: 0 } },
@@ -538,7 +538,9 @@ export const compositeLoungeItems: LoungePropChoice[] = compositeItemSpecs.map(
     id,
     label,
     glyph,
-    imageSrc: imageSrc ?? `/team-lounge/items/${id}-v1.png`,
+    ...(id === "mini-goal" || id === "robot-goalie"
+      ? { model: id }
+      : { imageSrc: imageSrc ?? `/team-lounge/items/${id}-v1.png` }),
     definitionId: `zoomigo-prop-play-${id}`,
     definitionVersion,
     source,

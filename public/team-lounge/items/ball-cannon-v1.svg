@@ -12,6 +12,12 @@
     </linearGradient>
   </defs>
   <ellipse cx="96" cy="96" rx="64" ry="8" fill="#063f4b" opacity=".2"/>
+  <g stroke="#074e59" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M94 38Q99 6 121 16Q134 22 144 14" fill="none" stroke-width="11"/>
+    <path d="M94 38Q99 6 121 16Q134 22 144 14" fill="none" stroke="#ffdd79" stroke-width="4"/>
+    <path d="M81 39V29h27v10" fill="url(#rim)" stroke-width="6"/>
+    <circle cx="144" cy="14" r="6" fill="#ff8155" stroke-width="4"/>
+  </g>
   <path d="M45 40h88l21 16-21 16H45z" fill="url(#barrel)" stroke="#074e59" stroke-width="6" stroke-linejoin="round"/>
   <path d="M30 37h25v38H30c-9 0-16-8-16-19s7-19 16-19z" fill="#0a6570" stroke="#063f4b" stroke-width="6"/>
   <ellipse cx="30" cy="56" rx="9" ry="13" fill="#052f3d"/>

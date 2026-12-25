@@ -13,6 +13,7 @@ import { AvatarIdentityProvider } from "../state/avatar-identity-context";
 import { SharedLoungeCanvas } from "./SharedLoungeCanvas";
 
 const runtime = vi.hoisted(() => ({
+  projectBeforeReady: vi.fn(),
   options: undefined as
     | {
         assets?: { id: string };
@@ -24,6 +25,11 @@ const runtime = vi.hoisted(() => ({
           projectEntityVisual?: (entity: {
             kind: string;
             userId?: string;
+            id?: string;
+            definitionId?: string;
+            vx?: number;
+            vy?: number;
+            rotation?: number;
           }) => unknown;
         };
         rates?: {
@@ -38,6 +44,7 @@ const runtime = vi.hoisted(() => ({
     | undefined,
   projectionSubscriptions: [] as Array<{
     observer(snapshot: {
+      sampledAtMs?: number;
       canvasSize: { width: number; height: number };
       viewport: {
         width: number;
@@ -69,6 +76,8 @@ const runtime = vi.hoisted(() => ({
           definitionId: string;
           x: number;
           y: number;
+          vx?: number;
+          vy?: number;
           rotation: number;
           scale: number;
           ownerUserId?: string;
@@ -141,13 +150,17 @@ vi.mock("@canvas-physics/client", () => ({
       runtime.effectObserver = observer;
       return () => undefined;
     }
+    ready = false;
     projectWorldPoint() {
+      if (!this.ready) runtime.projectBeforeReady();
       return {
         screen: { x: 120, y: 240 },
         inViewport: true,
       };
     }
     async start() {
+      runtime.presenceObserver?.({ participants: [] });
+      this.ready = true;
       runtime.projectionSubscriptions.forEach(({ observer }) =>
         observer({
           canvasSize: { width: 100, height: 150 },
@@ -221,6 +234,22 @@ const mason: Player = {
   consistency: 1,
 };
 
+function mountLounge() {
+  return render(
+    <AvatarIdentityProvider
+      value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
+    >
+      <SharedLoungeCanvas
+        teamID="team-one"
+        player={mason}
+        roster={[mason]}
+        onStateChange={vi.fn()}
+        onPresenceChange={vi.fn()}
+      />
+    </AvatarIdentityProvider>,
+  );
+}
+
 describe("Shared Lounge Canvas", () => {
   it("opens an owned prize placement preview without placing it automatically", async () => {
     prizeInventory.mockResolvedValue([
@@ -256,6 +285,7 @@ describe("Shared Lounge Canvas", () => {
     expect(runtime.transientActions).toEqual([]);
   });
   beforeEach(() => {
+    runtime.projectBeforeReady.mockClear();
     runtime.options = undefined;
     runtime.projectionSubscriptions = [];
     runtime.canonicalObserver = undefined;
@@ -270,19 +300,7 @@ describe("Shared Lounge Canvas", () => {
   });
 
   it("keeps the interactive canvas mounted and reports reconnecting in its tray", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
-    );
+    const { container } = mountLounge();
 
     await waitFor(() => expect(runtime.lifecycleObserver).toBeDefined());
     const stage = screen.getByLabelText("Interactive lounge canvas");
@@ -359,20 +377,18 @@ describe("Shared Lounge Canvas", () => {
     expect(onStateChange).toHaveBeenLastCalledWith("ownership-lost");
   });
 
-  it("keeps local motion and its grab overlay at 60 Hz", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
+  it("waits for the first viewport before projecting bench seats on early presence", async () => {
+    mountLounge();
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Interactive lounge canvas"),
+      ).toHaveAttribute("data-player-x", "20.000"),
     );
+    expect(runtime.projectBeforeReady).not.toHaveBeenCalled();
+  });
+
+  it("keeps local motion and its grab overlay at 60 Hz", async () => {
+    const { container } = mountLounge();
 
     await waitFor(() =>
       expect(runtime.projectionSubscriptions).toHaveLength(1),
@@ -404,6 +420,52 @@ describe("Shared Lounge Canvas", () => {
     expect(
       container.querySelector(".team-lounge__avatar-grab-target"),
     ).toHaveAttribute("title", "Drag to move your avatar");
+  });
+
+  it("keeps a forward drag steady across a brief Canvas correction without delaying turns", async () => {
+    const { container } = mountLounge();
+    await waitFor(() =>
+      expect(runtime.projectionSubscriptions).toHaveLength(1),
+    );
+    const stage = screen.getByLabelText("Interactive lounge canvas");
+    const project = (sampledAtMs: number, x: number) => {
+      act(() => {
+        runtime.projectionSubscriptions[0]?.observer({
+          sampledAtMs,
+          canvasSize: { width: 100, height: 150 },
+          viewport: {
+            width: 300,
+            height: 450,
+            scale: 3,
+            offsetX: 0,
+            offsetY: 0,
+          },
+          entities: [
+            {
+              entityId: `avatar:${mason.id}`,
+              screen: { x, y: 240 },
+              world: { x: x / 3, y: 80 },
+              inViewport: true,
+            },
+          ],
+        });
+      });
+      expect(stage.dataset.playerX).toBe((x / 3).toFixed(3));
+      return container.querySelector<HTMLElement>(
+        ".team-lounge__shared-avatar[data-current='true']",
+      )?.style.transform;
+    };
+
+    project(0, 155.702);
+    const forward = project(17, 157.177);
+    expect(forward).toBe("translate3d(157.177px, 240px, 0)");
+    expect(project(33, 157.042)).toBe(forward);
+    expect(project(50, 157.068)).toBe(forward);
+    expect(project(67, 158.65)).toBe("translate3d(158.65px, 240px, 0)");
+    const reverse = project(83, 157);
+    expect(reverse).toBe("translate3d(157px, 240px, 0)");
+    expect(project(100, 157.2)).toBe(reverse);
+    expect(project(167, 157.2)).toBe("translate3d(157.2px, 240px, 0)");
   });
 
   it("renders completed offline teammates as drained, paused avatars on the bench", async () => {
@@ -630,19 +692,7 @@ describe("Shared Lounge Canvas", () => {
   });
 
   it("relays the larger avatar handle to Canvas without making the stage unscrollable", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
-    );
+    const { container } = mountLounge();
 
     await waitFor(() => expect(runtime.options).toBeDefined());
     const stage = container.querySelector(".team-lounge__stage");
@@ -670,19 +720,7 @@ describe("Shared Lounge Canvas", () => {
   });
 
   it("keeps avatar and item artwork in DOM so their layer bands cannot interleave", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
-    );
+    const { container } = mountLounge();
 
     await waitFor(() => expect(runtime.options).toBeDefined());
     expect(runtime.options?.assets?.id).toContain("pixi-presentation");
@@ -708,19 +746,7 @@ describe("Shared Lounge Canvas", () => {
   });
 
   it("uses a compact wobble-cone preview until the player chooses its position", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
-    );
+    const { container } = mountLounge();
 
     await waitFor(() => expect(runtime.options).toBeDefined());
     fireEvent.click(screen.getByRole("button", { name: /Items/u }));
@@ -736,19 +762,7 @@ describe("Shared Lounge Canvas", () => {
   });
 
   it("keeps overlapping stamps behind props, moving balls, and every avatar stack", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
-    );
+    const { container } = mountLounge();
 
     await waitFor(() => {
       expect(runtime.canonicalObserver).toBeDefined();
@@ -875,20 +889,111 @@ describe("Shared Lounge Canvas", () => {
     ).toContain("scale(1.4)");
   });
 
-  it("shows an allowlisted quick phrase as a transient sender bubble", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
+  it("keeps the wake behind each fast ball through spin and rebounds, then clears it on capture", async () => {
+    mountLounge();
+    await waitFor(() =>
+      expect(runtime.projectionSubscriptions).toHaveLength(1),
     );
+
+    const systemBall = {
+      id: "boardwalk-beach-ball",
+      kind: "item" as const,
+      definitionId: "beach-ball",
+      x: 50,
+      y: 75,
+      rotation: 0,
+      scale: 1,
+      behaviorState: {},
+    };
+    const placedBall = {
+      ...systemBall,
+      id: "extra-ball",
+      definitionId: "zoomigo-prop-beach-ball",
+      ownerUserId: "teammate",
+    };
+    const keeper = {
+      ...placedBall,
+      id: "keeper",
+      definitionId: "zoomigo-prop-play-robot-goalie",
+      rotation: Math.PI / 2,
+    };
+    const project = (vx: number, spin: number) =>
+      act(() => {
+        runtime.options?.scene?.projectEntityVisual?.({
+          ...systemBall,
+          vx,
+          vy: 0,
+        });
+        runtime.options?.scene?.projectEntityVisual?.({
+          ...placedBall,
+          vx: 0,
+          vy: 24,
+        });
+        runtime.options?.scene?.projectEntityVisual?.({
+          ...keeper,
+          vx: 0,
+          vy: vx / 2,
+        });
+        runtime.projectionSubscriptions[0]?.observer({
+          canvasSize: { width: 100, height: 150 },
+          viewport: {
+            width: 320,
+            height: 480,
+            scale: 3.2,
+            offsetX: 0,
+            offsetY: 0,
+          },
+          entities: [systemBall, placedBall, keeper].map(
+            ({ id, definitionId }) => ({
+              entityId: id,
+              definitionId,
+              screen: { x: 160, y: 240 },
+              world: { x: 50, y: 75 },
+              inViewport: true,
+              rotation: spin,
+            }),
+          ),
+        });
+      });
+    const move = (vx: number) =>
+      act(() =>
+        runtime.canonicalObserver?.({
+          entities: [
+            { ...systemBall, vx, vy: 0 },
+            { ...placedBall, vx: 0, vy: 24 },
+            { ...keeper, vx: 0, vy: vx / 2 },
+          ],
+        }),
+      );
+    move(36);
+    project(36, Math.PI / 2);
+    const ball = screen.getByRole("img", { name: "Beach ball item" });
+    const teammate = screen.getByRole("img", {
+      name: /Beach ball item placed by a teammate/,
+    });
+    const wake = (element: HTMLElement) =>
+      element.querySelector<SVGElement>(".lounge-football-wake");
+    expect(ball.style.transform).toContain(`rotate(${Math.PI / 2}rad)`);
+    expect(wake(ball)?.style.transform).toContain(`rotate(${-Math.PI / 2}rad)`);
+    expect(wake(teammate)?.style.transform).toContain("rotate(0rad)");
+    const robot = document.querySelector(".lounge-football-keeper");
+    expect(robot).toHaveAttribute("data-lean", "1");
+    move(-36);
+    // Guests can receive a rebound before they see the ball hit the wall.
+    expect(wake(ball)?.style.transform).toContain(`rotate(${-Math.PI / 2}rad)`);
+    expect(robot).toHaveAttribute("data-lean", "1");
+    project(-36, Math.PI / 2);
+    expect(robot).toHaveAttribute("data-lean", "-1");
+    expect(wake(ball)?.style.transform).toContain(`rotate(${Math.PI / 2}rad)`);
+    move(0);
+    project(0, Math.PI / 2);
+    expect(robot).toHaveAttribute("data-lean", "0");
+    expect(wake(ball)).toBeNull();
+    expect(wake(teammate)).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("shows an allowlisted quick phrase as a transient sender bubble", async () => {
+    const { container } = mountLounge();
 
     await waitFor(() => expect(runtime.effectObserver).toBeDefined());
     act(() => {
@@ -987,19 +1092,7 @@ describe("Shared Lounge Canvas", () => {
   });
 
   it("sends a new quick phrase as soon as the previous send is accepted", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
-    );
+    const { container } = mountLounge();
 
     await waitFor(() => expect(runtime.effectObserver).toBeDefined());
     fireEvent.click(screen.getByRole("button", { name: "Chat" }));
@@ -1036,45 +1129,37 @@ describe("Shared Lounge Canvas", () => {
   });
 
   it("projects the durable goal score and celebrates its hundredth goal", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
-    );
+    const { container } = mountLounge();
 
     await waitFor(() => {
       expect(runtime.canonicalObserver).toBeDefined();
       expect(runtime.projectionSubscriptions).toHaveLength(1);
     });
-    act(() => {
-      runtime.canonicalObserver?.({
-        entities: [
-          {
-            id: "goal-one",
-            kind: "item",
-            definitionId: "zoomigo-prop-play-mini-goal",
-            x: 40,
-            y: 60,
-            rotation: 0,
-            scale: 1,
-            ownerUserId: mason.id,
-            itemRevision: 1,
-            behaviorState: {
-              elapsedTicks: 0,
-              cooldownUntil: [],
-              goalScore: 7,
+    const score = (goalScore: number) =>
+      act(() => {
+        runtime.canonicalObserver?.({
+          entities: [
+            {
+              id: "goal-one",
+              kind: "item",
+              definitionId: "zoomigo-prop-play-mini-goal",
+              x: 40,
+              y: 60,
+              rotation: 0,
+              scale: 1,
+              ownerUserId: mason.id,
+              itemRevision: 1,
+              behaviorState: {
+                elapsedTicks: 0,
+                cooldownUntil: [],
+                goalScore,
+              },
             },
-          },
-        ],
+          ],
+        });
       });
+    score(7);
+    act(() => {
       runtime.projectionSubscriptions[0]?.observer({
         canvasSize: { width: 100, height: 150 },
         viewport: {
@@ -1100,6 +1185,21 @@ describe("Shared Lounge Canvas", () => {
     expect(
       container.querySelector(".team-lounge__goal-counter"),
     ).toHaveTextContent("07");
+    const net = () => container.querySelector(".lounge-football-net");
+    expect(net()).toBeInTheDocument();
+    expect(net()).not.toHaveClass("lounge-football-net--scored");
+    score(8);
+    expect(net()).toHaveClass("lounge-football-net--scored");
+    const animated = net();
+    score(8);
+    expect(net()).toBe(animated);
+    score(99);
+    expect(net()).not.toHaveClass("lounge-football-net--scored");
+    score(0);
+    expect(net()).toHaveClass("lounge-football-net--scored");
+    expect(
+      container.querySelector(".team-lounge__goal-counter"),
+    ).toHaveTextContent("00");
     act(() => {
       runtime.effectObserver?.({
         entityId: "goal-one",
@@ -1119,19 +1219,7 @@ describe("Shared Lounge Canvas", () => {
   });
 
   it("shows the cannon fuse while the system ball is held for launch", async () => {
-    const { container } = render(
-      <AvatarIdentityProvider
-        value={{ currentPlayerID: mason.id, avatarConfig: defaultAvatar() }}
-      >
-        <SharedLoungeCanvas
-          teamID="team-one"
-          player={mason}
-          roster={[mason]}
-          onStateChange={vi.fn()}
-          onPresenceChange={vi.fn()}
-        />
-      </AvatarIdentityProvider>,
-    );
+    const { container } = mountLounge();
 
     await waitFor(() => {
       expect(runtime.canonicalObserver).toBeDefined();
