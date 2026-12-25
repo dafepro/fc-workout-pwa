@@ -7,7 +7,7 @@
 | Owner         | Responsibility                                                                     | Consumed version                      |
 | ------------- | ---------------------------------------------------------------------------------- | ------------------------------------- |
 | Zoomigo       | Identity/access, campus/soccer policy, inventory/rewards and durable persistence   | Current app candidate                 |
-| Zoomap        | Reusable simulation, relay, geometry navigation, behaviors and Three.js view       | `zmap` 0.1.11, identical in app/relay |
+| Zoomap        | Reusable simulation, relay, geometry navigation, behaviors and Three.js view       | `zmap` 0.1.12, identical in app/relay |
 | Avatar Studio | Modular characters, animation, comic presentation and public equipment attachments | `@zmap/avatar-studio` 0.1.4           |
 
 Public packages supply reusable mechanics. Soccer rules, silhouette presentation
@@ -23,10 +23,11 @@ viewports. Phone aspect ratios differ. Ground extent is not tree-crown height or
 a fit-entire-map camera.
 
 Two pitches, three raised terraces, ramps, bridge/underpass and picnic/warm-up
-areas have paired physical surfaces/furniture. Scores, balls, cannon, lamp,
+areas have paired physical surfaces/furniture. The arrival court uses the
+three free balls for shared passing gates. Progress, scores, balls, cannon, lamp,
 approved tools and expressions are transient play state. There are no durable
 placement zones, new reward rules or free-form communication. Map art is
-identified by `team-world-campus-v2` and packaged under the checked manifest's
+identified by `team-world-campus-v3` and packaged under the checked manifest's
 digest directory; Avatar Studio art uses `/team-world-assets/v0.1.4/`.
 Client/relay map and behaviors must ship together; static publication alone cannot
 update relay collisions. Rooms must not mix incompatible maps.

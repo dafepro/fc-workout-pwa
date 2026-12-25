@@ -19,8 +19,6 @@ import {
 import { useFullscreen } from "../components/use-fullscreen";
 import {
   Zoomap,
-  cannonBehavior,
-  switchBehavior,
   performanceUsable,
   type ToolId,
   type WorldMap,
@@ -34,7 +32,11 @@ import {
   type MovementMode,
 } from "./adapters/navigation";
 import { requestWorldTicket } from "./gateway";
-import { soccerBehavior, pitchState } from "./soccer.mjs";
+import { bodyAt } from "zmap/core";
+import { worldBehaviors } from "./behaviors.mjs";
+import { gateHits } from "./passing.mjs";
+import { createPassingCourt } from "./adapters/passing";
+import { pitchState } from "./soccer.mjs";
 import { createSoccerVisuals } from "./adapters/soccer";
 import {
   applyBallTuning,
@@ -64,6 +66,7 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
     exit: exitFullscreen,
   } = useFullscreen<HTMLDivElement>();
   const [zoom, setZoom] = useState(2);
+  const manualZoom = useRef(false);
   const [debugSettings, setDebugSettings] = useState<RenderSettings>({
     ...normalRendering,
   });
@@ -105,6 +108,7 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
   const [itemActions, setItemActions] = useState<ItemAction[]>([]);
   const [toolReady, setToolReady] = useState(false);
   const [selectedTool, setSelectedTool] = useState("");
+  const [gates, setGates] = useState<number | null>(null);
   const [score, setScore] = useState({
     pitch: "main-pitch",
     burgundy: 0,
@@ -125,6 +129,9 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
     let props: Awaited<ReturnType<typeof loadInteractiveProps>> | undefined;
     let campus: Awaited<ReturnType<typeof loadCampus>> | undefined;
     const soccer = createSoccerVisuals(map);
+    const pitches = map.objects!.filter((o) => o.behavior === "soccer");
+    const court = map.objects!.find((o) => o.behavior === "passing")!;
+    let passing: ReturnType<typeof createPassingCourt> | undefined;
     let current: Zoomap | undefined;
     let movement: ReturnType<typeof createNavigationControls> | undefined;
     let wasHost = false;
@@ -136,6 +143,7 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
       viewportObserver?.disconnect();
       movement?.dispose();
       campus?.dispose();
+      passing?.dispose();
       soccer.dispose();
       recorder?.dispose();
       current?.dispose();
@@ -185,7 +193,7 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
         container: container.current!,
         map,
         catalog: [],
-        objectBehaviors: [cannonBehavior, switchBehavior, soccerBehavior],
+        objectBehaviors: worldBehaviors,
         visuals: {
           character: (identity) => {
             const character = kit!.character(identity);
@@ -198,8 +206,10 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
             cannon!.scenery(scene);
             props!.scenery(scene);
             soccer.scenery(scene);
+            passing = createPassingCourt(scene, court);
           },
           frame: (context) => {
+            passing?.frame(context);
             soccer.frame(context);
             cannon!.frame(context);
             props!.frame(context);
@@ -220,6 +230,12 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
       if (developmentBuild) recorder = installMotionRecorder(current);
       const resizeBudget = () => {
         if (cancelled || !current || !container.current) return;
+        if (!manualZoom.current) {
+          const width = container.current.clientWidth;
+          const next = width < 600 ? 1 : width < 920 ? 1.5 : 2;
+          if (current.view.camera.zoom !== next) setCameraZoom(current, next);
+          setZoom(next);
+        }
         const ratio =
           renderPixelRatio(
             container.current.clientWidth,
@@ -232,6 +248,18 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
       viewportObserver = new ResizeObserver(resizeBudget);
       viewportObserver.observe(container.current!);
       resizeBudget();
+      // Compile the campus shaders and upload its textures before a cold frame
+      // can consume the host's 250 ms heartbeat budget. No roster or live input.
+      current.view.render(
+        current.state,
+        [],
+        "",
+        bodyAt(map.spawn),
+        [],
+        0,
+        performance.now(),
+        true,
+      );
       let previousActions = "",
         previousScore = "";
       controlsTimer = setInterval(() => {
@@ -243,8 +271,15 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
           setBallTuning(defaultBallTuning);
         }
         wasHost = hostNow;
-        const pitches = map.objects!.filter((o) => o.behavior === "soccer");
         const local = current?.local ?? map.spawn;
+        const progress = current?.state.objects?.instances[court.id];
+        setGates(
+          progress &&
+            Math.hypot(local.x - court.position.x, local.z - court.position.z) <
+              8
+            ? gateHits(progress).filter(Boolean).length
+            : null,
+        );
         const pitch = pitches.sort(
           (a, b) =>
             Math.hypot(a.position.x - local.x, a.position.z - local.z) -
@@ -275,8 +310,6 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
             performanceUsable(action.performance, current!.state.tick),
         );
       }, 100);
-      current.view.camera.zoom = 2;
-      current.view.camera.updateProjectionMatrix();
       movement = createNavigationControls(current, map, {
         stick: stick.current!,
         status: hint.current!,
@@ -296,7 +329,7 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
             next.relayUrl !== ticket.relayUrl
           )
             throw Error("World endpoint changed");
-          return next.ticket;
+          return map.id + ":" + next.ticket;
         },
       });
     })().catch((error: unknown) => {
@@ -388,7 +421,7 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
                     setStatus("connecting");
                     setPeople(0);
                     setMode("joystick");
-                    setZoom(2);
+                    manualZoom.current = false;
                     setAttempt((n) => n + 1);
                   }}
                 >
@@ -407,6 +440,7 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
         />
         <div
           className="team-world-score"
+          data-court={gates !== null}
           hidden={!ready}
           role="status"
           aria-live="polite"
@@ -422,6 +456,16 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
             {copy.soccer.gold} <b>{score.gold}</b>
           </span>
         </div>
+        {ready && gates !== null && (
+          <div
+            className="team-world-passing"
+            role="status"
+            aria-label={copy.passing.title}
+          >
+            <span>{gates === 3 ? copy.passing.done : copy.passing.prompt}</span>
+            <b>{gates} / 3</b>
+          </div>
+        )}
         <button
           className="team-world-kick"
           disabled={!ready}
@@ -475,12 +519,13 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
           {itemActions.map((action) => (
             <button
               key={`${action.object}:${action.action}`}
+              aria-label={action.label}
               disabled={!ready || action.disabled}
               onClick={() =>
                 run((w) => w.interact(action.object, action.action))
               }
             >
-              {action.label}
+              {action.shortLabel}
             </button>
           ))}
         </div>
@@ -517,6 +562,7 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
                   disabled={!ready}
                   onChange={(e) => {
                     const next = Number(e.target.value);
+                    manualZoom.current = true;
                     setZoom(next);
                     run((w) => setCameraZoom(w, next));
                   }}
@@ -529,6 +575,7 @@ export default function TeamWorld({ teamID }: { teamID: string }) {
                 {copy.stop}
               </button>
               <p>{copy.navigation[mode]}</p>
+              <p>{copy.passing.help}</p>
               <p>{copy.hint}</p>
             </div>
           </details>

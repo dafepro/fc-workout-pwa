@@ -1,3 +1,5 @@
+import map from "../../app/team-world/world.json" with { type: "json" };
+
 export function createAuthority({ baseURL, key, gatewayKey }) {
   const grants = new WeakMap();
   const request = async (path, body) => {
@@ -17,7 +19,11 @@ export function createAuthority({ baseURL, key, gatewayKey }) {
     return response.json();
   };
   return {
-    async authenticate(ticket, room) {
+    async authenticate(credential, room) {
+      // Reject an incompatible map before consuming the one-use ticket.
+      const prefix = map.id + ":";
+      if (!credential.startsWith(prefix)) return null;
+      const ticket = credential.slice(prefix.length);
       const result = await request("/internal/team-world/join", {
         ticket,
         room,

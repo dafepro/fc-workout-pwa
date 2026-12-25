@@ -2,8 +2,15 @@ import * as THREE from "three";
 import { worldAssetUrl } from "../assets";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { markSilhouetteOccluder } from "./character-occlusion";
-import { createBallShadow } from "./ball-shadow";
-import type { VisualOptions, WorldMap } from "zmap";
+import { createBallShadow, createShadowMask } from "./ball-shadow";
+import { footballGeometry } from "./football";
+import { dressGoal } from "./pitch-goal";
+import {
+  pitchMarkings,
+  cornerPennants,
+  sidelineShadows,
+} from "./pitch-markings";
+import type { VisualOptions, WorldMap, WorldObject } from "zmap";
 import {
   pitchConfig,
   pitchState,
@@ -12,113 +19,36 @@ import {
   BALL_RETURN_TICKS,
 } from "../soccer.mjs";
 
-/** Truncated icosahedron: twelve dark pentagons and twenty ivory hexagons. */
-function footballGeometry(radius: number) {
-  const ico = new THREE.IcosahedronGeometry(1, 0);
-  const vertices: THREE.Vector3[] = [],
-    faces: number[][] = [];
-  const positions = ico.getAttribute("position");
-  for (let i = 0; i < positions.count; i += 3) {
-    const face: number[] = [];
-    for (let j = 0; j < 3; j++) {
-      const v = new THREE.Vector3().fromBufferAttribute(positions, i + j);
-      let index = vertices.findIndex((p) => p.distanceToSquared(v) < 0.00001);
-      if (index < 0) {
-        index = vertices.length;
-        vertices.push(v);
-      }
-      face.push(index);
-    }
-    faces.push(face);
-  }
-  ico.dispose();
-  const edge = (a: number, b: number) =>
-    vertices[a]
-      .clone()
-      .multiplyScalar(2)
-      .add(vertices[b])
-      .normalize()
-      .multiplyScalar(radius);
-  const geometry = new THREE.BufferGeometry(),
-    buffer: number[] = [];
-  const panel = (points: THREE.Vector3[], material: number) => {
-    const center = points
-      .reduce((v, p) => v.add(p), new THREE.Vector3())
-      .divideScalar(points.length);
-    if (
-      points[1]
-        .clone()
-        .sub(points[0])
-        .cross(points[2].clone().sub(points[0]))
-        .dot(center) < 0
-    )
-      points.reverse();
-    const start = buffer.length / 3;
-    for (let i = 0; i < points.length; i++)
-      buffer.push(
-        ...center.toArray(),
-        ...points[i].toArray(),
-        ...points[(i + 1) % points.length].toArray(),
-      );
-    const last = geometry.groups.at(-1);
-    if (last?.materialIndex === material)
-      last.count += buffer.length / 3 - start;
-    else geometry.addGroup(start, buffer.length / 3 - start, material);
-  };
-  for (const [a, b, c] of faces)
-    panel(
-      [edge(a, b), edge(b, a), edge(b, c), edge(c, b), edge(c, a), edge(a, c)],
-      0,
-    );
-  vertices.forEach((v, a) => {
-    const neighbors = [
-      ...new Set(faces.filter((f) => f.includes(a)).flat()),
-    ].filter((b) => b !== a);
-    const points = neighbors.map((b) => edge(a, b));
-    const normal = v.clone().normalize(),
-      u = points[0]
-        .clone()
-        .sub(v.clone().multiplyScalar(points[0].dot(v) / v.lengthSq()))
-        .normalize(),
-      w = new THREE.Vector3().crossVectors(normal, u);
-    points.sort(
-      (p, q) => Math.atan2(p.dot(w), p.dot(u)) - Math.atan2(q.dot(w), q.dot(u)),
-    );
-    panel(points, 1);
-  });
-  geometry.setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute(buffer, 3),
-  );
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
 export function createSoccerVisuals(map: WorldMap) {
   const pitches = (map.objects ?? []).filter((o) => o.behavior === "soccer");
+  const mask = createShadowMask();
+  const shade = sidelineShadows(map, mask);
   const balls = new Map<
     string,
     {
-      mesh: THREE.Mesh;
+      mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
       dissolve: { value: number };
-      materials: THREE.MeshStandardMaterial[];
       shadow: ReturnType<typeof createBallShadow>;
     }
   >();
   let worldScene: THREE.Scene | undefined;
-  const boards = new Map<
-    string,
-    { root: THREE.Group; digits: THREE.InstancedMesh; last: string }
-  >();
-  const nets = new Map<
-    string,
-    { sign: number; root: THREE.Group; impact: { value: number } }[]
-  >();
+  const fields: {
+    pitch: WorldObject;
+    ball: string;
+    root: THREE.Group;
+    goals: ReturnType<typeof dressGoal>[];
+    markings: ReturnType<typeof pitchMarkings>;
+    flags: ReturnType<typeof cornerPennants>;
+    digits: THREE.InstancedMesh;
+    panels: THREE.MeshStandardMaterial[];
+    burgundy: number;
+    gold: number;
+  }[] = [];
   const owned = new Set<
-    THREE.BufferGeometry | THREE.Material | THREE.Texture
+    THREE.BufferGeometry | THREE.Material | THREE.InstancedMesh
   >();
   let goalSource: THREE.Group, boardSource: THREE.Group;
-  const segmentGeometry = new THREE.BoxGeometry(0.38, 0.075, 0.055);
+  const segmentGeometry = new THREE.BoxGeometry(0.37, 0.086, 0.052);
   const digitMaterial = new THREE.MeshStandardMaterial({
     color: "#fff0c2",
     emissive: "#eed89b",
@@ -127,6 +57,9 @@ export function createSoccerVisuals(map: WorldMap) {
   });
   owned.add(segmentGeometry);
   owned.add(digitMaterial);
+  owned.add(shade);
+  owned.add(shade.geometry);
+  owned.add(shade.material);
   const matrix = new THREE.Matrix4(),
     rotation = new THREE.Quaternion();
   const axis = new THREE.Vector3(0, 0, 1);
@@ -146,28 +79,28 @@ export function createSoccerVisuals(map: WorldMap) {
     let index = 0;
     scores.forEach((score, side) => {
       const chars = String(score).padStart(2, "0"),
-        scale = Math.min(1, 2.6 / (chars.length * 0.56));
-      for (let digit = 0; digit < 6; digit++)
+        scale = Math.min(1.32, 2.6 / (chars.length * 0.62));
+      for (let digit = 0; digit < chars.length; digit++)
         for (let segment = 0; segment < 7; segment++) {
           const [x, y, vertical] = segments[segment];
-          const on =
-            digit < chars.length &&
-            digitMasks[Number(chars[digit])] & (1 << segment);
+          if (!(digitMasks[Number(chars[digit])] & (1 << segment))) continue;
           rotation.setFromAxisAngle(axis, (vertical * Math.PI) / 2);
           matrix.compose(
             new THREE.Vector3(
               (side ? 1.58 : -1.58) +
-                (x + (digit - (chars.length - 1) / 2) * 0.56) * scale,
+                (x + (digit - (chars.length - 1) / 2) * 0.62) * scale,
               2.99 + y * scale,
               0.38,
             ),
             rotation,
-            new THREE.Vector3().setScalar(on ? scale : 0),
+            new THREE.Vector3().setScalar(scale),
           );
           mesh.setMatrixAt(index++, matrix);
         }
     });
+    mesh.count = index;
     mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
   }
   return {
     async load(signal?: AbortSignal) {
@@ -201,23 +134,15 @@ export function createSoccerVisuals(map: WorldMap) {
       [goalSource, boardSource] = sources;
     },
     toy(id: string) {
-      if (!pitches.some((o) => pitchConfig(o).ball === id)) {
-        const toy = map.toys.find((t) => t.id === id)!;
-        return new THREE.Mesh(
-          new THREE.IcosahedronGeometry(toy.radius, 1),
-          new THREE.MeshStandardMaterial({
-            color: toy.color,
-            flatShading: true,
-          }),
-        );
-      }
+      const toy = map.toys.find((t) => t.id === id)!;
+      const onPitch = pitches.some((o) => pitchConfig(o).ball === id);
       const dissolve = { value: 0 };
-      const materials = ["#f1eddf", "#233239"].map((color) => {
-        const m = new THREE.MeshStandardMaterial({
-          color,
-          roughness: 0.9,
-          transparent: true,
-        });
+      const m = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.76,
+        transparent: onPitch,
+      });
+      if (onPitch) {
         m.onBeforeCompile = (shader) => {
           shader.uniforms.dissolve = dissolve;
           shader.vertexShader = shader.vertexShader
@@ -240,24 +165,25 @@ export function createSoccerVisuals(map: WorldMap) {
             );
         };
         m.customProgramCacheKey = () => "pitch-ball-dissolve-v1";
-        return m;
-      });
+      }
       const mesh = new THREE.Mesh(
-        footballGeometry(map.toys.find((t) => t.id === id)!.radius),
-        materials,
+        footballGeometry(
+          toy.radius,
+          onPitch ? "#fff9e8" : toy.color,
+          onPitch ? "#152036" : "#fff9e8",
+        ),
+        m,
       );
       mesh.name = id;
-      const shadow = createBallShadow(
-        map,
-        map.toys.find((t) => t.id === id)!.radius,
-      );
+      const shadow = createBallShadow(map, toy.radius, mask);
       worldScene?.add(shadow.mesh);
-      balls.set(id, { mesh, dissolve, materials, shadow });
+      balls.set(id, { mesh, dissolve, shadow });
       // WorldView owns toy geometry/material disposal.
       return mesh;
     },
     scenery(scene: THREE.Scene) {
       worldScene = scene;
+      scene.add(shade);
       for (const ball of balls.values()) scene.add(ball.shadow.mesh);
       for (const pitch of pitches) {
         const c = pitchConfig(pitch),
@@ -269,22 +195,50 @@ export function createSoccerVisuals(map: WorldMap) {
           pitch.position.y,
           pitch.position.z - c.halfWidth - 3,
         );
+        // The old deep visor eclipsed the raised names at the fixed camera angle.
+        const visor = root.getObjectByName("scoreboard-visor")!;
+        visor.scale.z = 0.7;
+        visor.position.z = 0.065;
         const digits = new THREE.InstancedMesh(
           segmentGeometry,
           digitMaterial,
           84,
         );
         digits.name = "Modeled score digits";
-        digits.frustumCulled = false;
+        owned.add(digits);
+        const panels = ["burgundy", "gold"].map((side) => {
+          const label = root.getObjectByName(
+            `scoreboard-label-${side.toUpperCase()}`,
+          )!;
+          label.scale.set(1.55, 1, 1.55);
+          label.position.y = 3.79;
+          if (side === "gold") {
+            const text = label as THREE.Mesh;
+            text.material = new THREE.MeshBasicMaterial({ color: "#211423" });
+            owned.add(text.material);
+          }
+          const panel = root.getObjectByName(
+            `scoreboard-${side}-panel`,
+          ) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+          panel.material = panel.material.clone();
+          panel.material.emissive.copy(panel.material.color);
+          panel.material.emissiveIntensity = 0;
+          owned.add(panel.material);
+          return panel.material;
+        });
         root.add(digits);
         updateDigits(digits, [0, 0]);
         markSilhouetteOccluder(root);
-        boards.set(pitch.id, { root, digits, last: "" });
-        scene.add(root);
+        const markings = pitchMarkings(pitch);
+        const flags = cornerPennants(pitch);
+        owned.add(flags.mesh.geometry);
+        owned.add(flags.mesh.material);
+        owned.add(markings.geometry);
+        owned.add(markings.material);
+        scene.add(root, markings, flags.mesh);
         const goals = [];
         for (const sign of [-1, 1]) {
-          const goal = goalSource.clone(true),
-            impact = { value: 0 };
+          const goal = goalSource.clone(true);
           goal.name = `${pitch.id}:goal:${sign > 0 ? "burgundy" : "gold"}`;
           goal.userData.worldObject = pitch.id;
           goal.position.set(
@@ -293,41 +247,31 @@ export function createSoccerVisuals(map: WorldMap) {
             pitch.position.z,
           );
           goal.rotation.y = sign < 0 ? Math.PI : 0;
-          goal.traverse((o) => {
-            if (!(o instanceof THREE.Mesh)) return;
-            if (o.name === "goal-net") {
-              const m = (o.material as THREE.MeshStandardMaterial).clone();
-              owned.add(m);
-              o.material = m;
-              m.onBeforeCompile = (shader) => {
-                shader.uniforms.netImpact = impact;
-                shader.vertexShader = shader.vertexShader
-                  .replace(
-                    "#include <common>",
-                    "#include <common>\nuniform float netImpact;",
-                  )
-                  .replace(
-                    "#include <begin_vertex>",
-                    "#include <begin_vertex>\ntransformed.x += netImpact * smoothstep(0.0,1.3,position.x) * 0.14;",
-                  );
-              };
-              m.customProgramCacheKey = () => "soccer-net-impact-v2";
-            } else markSilhouetteOccluder(o);
-          });
+          goals.push(dressGoal(goal, sign, owned));
           scene.add(goal);
-          goals.push({ sign, root: goal, impact });
         }
-        nets.set(pitch.id, goals);
+        fields.push({
+          pitch,
+          ball: c.ball,
+          root,
+          goals,
+          markings,
+          flags,
+          digits,
+          panels,
+          burgundy: 0,
+          gold: 0,
+        });
       }
     },
     frame(context: Parameters<NonNullable<VisualOptions["frame"]>>[0]) {
-      for (const pitch of pitches) {
-        const value = context.state.objects?.instances[pitch.id];
+      const tick = context.presentationTick ?? context.state.tick;
+      for (const field of fields) {
+        const value = context.state.objects?.instances[field.pitch.id];
         if (!value) continue;
-        const state = pitchState(value),
-          age =
-            (context.presentationTick ?? context.state.tick) - state.started;
-        const ball = balls.get(pitchConfig(pitch).ball);
+        const state = pitchState(value);
+        const age = Math.max(0, tick - state.started);
+        const ball = balls.get(field.ball);
         if (ball) {
           ball.dissolve.value =
             state.phase === "goal"
@@ -344,44 +288,45 @@ export function createSoccerVisuals(map: WorldMap) {
             !context.reducedMotion ||
             state.phase === "play" ||
             (state.phase === "goal" && age < GOAL_HOLD_TICKS);
-          for (const m of ball.materials)
-            m.opacity = context.reducedMotion ? 1 : opacity;
-          ball.shadow.update(
-            ball.mesh.position,
-            ball.mesh.visible
-              ? context.reducedMotion
-                ? 1
-                : opacity * (1 - ball.dissolve.value)
-              : 0,
-          );
+          ball.mesh.material.opacity = context.reducedMotion ? 1 : opacity;
         }
-        for (const net of nets.get(pitch.id) ?? []) {
-          const scored =
-            state.phase === "goal" &&
-            Math.sign(state.anchor.x - pitch.position.x) === net.sign;
-          net.impact.value =
-            scored && !context.reducedMotion
-              ? Math.sin(age * 0.7) * Math.exp(-age / 10)
-              : 0;
+        const scoringEnd =
+          state.phase === "goal"
+            ? Math.sign(state.anchor.x - field.pitch.position.x)
+            : 0;
+        for (const net of field.goals) {
+          net.update(scoringEnd, age, state.anchor.z, context.reducedMotion);
         }
-        const board = boards.get(pitch.id),
-          key = `${state.burgundy}:${state.gold}`;
-        if (board && board.last !== key) {
-          board.last = key;
-          updateDigits(board.digits, [state.burgundy, state.gold]);
+        field.flags.update(context.reducedMotion ? 0 : tick);
+        field.panels[0].emissiveIntensity = scoringEnd === 1 ? 0.65 : 0;
+        field.panels[1].emissiveIntensity = scoringEnd === -1 ? 0.38 : 0;
+        if (field.gold !== state.gold || field.burgundy !== state.burgundy) {
+          field.gold = state.gold;
+          field.burgundy = state.burgundy;
+          updateDigits(field.digits, [field.burgundy, field.gold]);
         }
       }
+      for (const { mesh, shadow, dissolve } of balls.values())
+        shadow.update(
+          mesh.position,
+          mesh.visible ? mesh.material.opacity * (1 - dissolve.value) : 0,
+        );
     },
     dispose() {
       for (const ball of balls.values()) ball.shadow.dispose();
-      for (const board of boards.values()) board.root.removeFromParent();
-      for (const goals of nets.values())
-        for (const goal of goals) goal.root.removeFromParent();
+      shade.removeFromParent();
+      mask.dispose();
+      for (const field of fields) {
+        field.root.removeFromParent();
+        field.markings.removeFromParent();
+        field.flags.mesh.removeFromParent();
+        for (const goal of field.goals) goal.root.removeFromParent();
+      }
       for (const resource of owned) resource.dispose();
-      boards.clear();
+      fields.length = 0;
+      worldScene = undefined;
       balls.clear();
       owned.clear();
-      nets.clear();
     },
   };
 }

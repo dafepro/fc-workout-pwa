@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createShadowMask } from "./ball-shadow";
 import { worldAssetUrl } from "../assets";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { ComicStyle } from "@zmap/avatar-studio";
@@ -168,6 +169,20 @@ function createCannon(
   const effects = new THREE.Group();
   effects.name = "cannon-effects";
   root.add(effects);
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.7, 3.5),
+    new THREE.MeshBasicMaterial({
+      map: createShadowMask(),
+      color: "#0c2129",
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.52,
+      toneMapped: false,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, 0.027, 0.05);
+  effects.add(shadow);
   const particle = (name: string, count: number, color: string) => {
     const mesh = new THREE.InstancedMesh(
       new THREE.IcosahedronGeometry(1, 0),
@@ -207,7 +222,7 @@ function createCannon(
   const intakeMark = new THREE.Mesh(
     new THREE.RingGeometry(0.49, 0.55, 32),
     new THREE.MeshBasicMaterial({
-      color: "#38897f",
+      color: "#8aeedc",
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.75,
@@ -217,7 +232,7 @@ function createCannon(
   );
   intakeMark.name = "cannon-feed-target";
   intakeMark.rotation.x = -Math.PI / 2;
-  intakeMark.position.set(0, 0.021, -1.48);
+  intakeMark.position.set(0, 0.033, -1.48);
   effects.add(intakeMark);
   // Three painted chevrons point from the ball's parking spot into the rear port.
   const shape = new THREE.Shape();
@@ -230,14 +245,14 @@ function createCannon(
   shape.closePath();
   const arrowGeometry = new THREE.ShapeGeometry(shape),
     arrowMaterial = new THREE.MeshBasicMaterial({
-      color: "#609389",
+      color: "#f1ebbd",
       side: THREE.DoubleSide,
       toneMapped: false,
     });
   for (let i = 0; i < 3; i++) {
     const arrow = new THREE.Mesh(arrowGeometry, arrowMaterial);
     arrow.rotation.x = Math.PI / 2;
-    arrow.position.set(0, 0.022, -2.35 + i * 0.31);
+    arrow.position.set(0, 0.034, -2.35 + i * 0.31);
     effects.add(arrow);
   }
   const matrix = new THREE.Matrix4(),
@@ -307,7 +322,7 @@ function createCannon(
         ),
       ),
     );
-    intakeMark.material.color.set(fuse ? "#e2ad3e" : "#38897f");
+    intakeMark.material.color.set(fuse ? "#e2ad3e" : "#8aeedc");
     sparks.count = flow.count = smoke.count = trail.count = 0;
     ring.visible = false;
     root.updateWorldMatrix(true, true);

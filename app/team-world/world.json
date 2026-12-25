@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "id": "team-world-campus-v2",
+  "id": "team-world-campus-v3",
   "bounds": {
     "x": -71,
     "z": -71,
@@ -1311,31 +1311,49 @@
       "radius": 0.35,
       "color": "#efba47",
       "sleep": "home",
-      "restitution": 0.78
+      "restitution": 0.78,
+      "rollingResistance": 3.5,
+      "strike": {
+        "speed": 6.5,
+        "closeSpeed": 3.6,
+        "closeLift": 2.4
+      }
     },
     {
       "id": "ball",
       "home": {
         "x": -2,
         "y": 0,
-        "z": 1.5
+        "z": -1.65
       },
       "radius": 0.32,
       "color": "#c8794e",
       "sleep": "home",
-      "restitution": 0.72
+      "restitution": 0.72,
+      "rollingResistance": 3.5,
+      "strike": {
+        "speed": 4.9,
+        "closeSpeed": 3.6,
+        "closeLift": 2.4
+      }
     },
     {
       "id": "blue-ball",
       "home": {
-        "x": 4.5,
+        "x": 3.75,
         "y": 0,
-        "z": 1.5
+        "z": -1.65
       },
       "radius": 0.4,
       "color": "#487b8a",
       "sleep": "home",
-      "restitution": 0.7
+      "restitution": 0.7,
+      "rollingResistance": 3.5,
+      "strike": {
+        "speed": 4.9,
+        "closeSpeed": 3.6,
+        "closeLift": 2.4
+      }
     },
     {
       "id": "practice-ball",
@@ -1351,7 +1369,11 @@
       "mass": 0.45,
       "rollingResistance": 1.0,
       "gravity": 5.4,
-      "strike": { "speed": 6.1, "closeSpeed": 2.8, "closeLift": 8.4 }
+      "strike": {
+        "speed": 6.1,
+        "closeSpeed": 2.8,
+        "closeLift": 8.4
+      }
     },
     {
       "id": "garden-soccer-ball",
@@ -1367,7 +1389,11 @@
       "mass": 0.45,
       "rollingResistance": 1.0,
       "gravity": 5.4,
-      "strike": { "speed": 6.1, "closeSpeed": 2.8, "closeLift": 8.4 }
+      "strike": {
+        "speed": 6.1,
+        "closeSpeed": 2.8,
+        "closeLift": 8.4
+      }
     }
   ],
   "triggers": [],
@@ -1591,6 +1617,37 @@
         "ball": "garden-soccer-ball",
         "halfLength": 9,
         "halfWidth": 8
+      }
+    },
+    {
+      "id": "passing-court",
+      "behavior": "passing",
+      "version": 1,
+      "position": {
+        "x": 0,
+        "y": 0,
+        "z": -3
+      },
+      "rotation": 0,
+      "config": {
+        "balls": ["ball", "blue-ball", "cannon-ball"],
+        "gates": [
+          {
+            "x": -2,
+            "z": 0.45,
+            "axis": "z"
+          },
+          {
+            "x": 1.15,
+            "z": -1.65,
+            "axis": "x"
+          },
+          {
+            "x": 0.65,
+            "z": -6.35,
+            "axis": "x"
+          }
+        ]
       }
     }
   ],

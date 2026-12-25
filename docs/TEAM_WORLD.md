@@ -4,7 +4,33 @@
 
 ## What is implemented
 
-Both pitch balls have a soft noon shadow directly below their displayed center.
+### Passing court and player motion
+
+Players arrive at three numbered cone gates. A kick from the first arrival
+point can clear gate 1. The three colored balls can clear any gate in either
+direction, in any order. The whole width of the ball must fit between the cones
+and its bottom must cross within 50 cm of the paving. Cones are soft markers
+that players can run through. The two pitch balls stay in their own games.
+
+The shared behavior in `app/team-world/passing.mjs` tests the actual path
+between consecutive simulation positions. It ignores held balls and teleports.
+Each gate stores its hit tick for late joins and host changes. At three checks
+the team gets a three-second finish, then all gates reopen. After eight seconds
+at rest away from players, a displaced court ball returns to its starting spot
+if clear. Players can still feed the cannon. No player stats, rewards or
+training entries are created.
+
+The browser draws the initial campus behind the connection screen before
+opening the room socket. This keeps the cost of the first material and
+texture uploads outside the host heartbeat window. The browser paints the
+court, checks and directional markers at runtime.
+Narrow screens prioritize the nearby gate count and keep the pitch score
+available to assistive technology. Camera distance adapts to the viewport
+until the player chooses a zoom. Players lean into turns, look toward a nearby
+ball and turn into a ground pass. The planted foot follows the fitted rig.
+Reduced motion retains the checks and scores without the cone bounce.
+
+All five seamed balls have a soft shadow directly below their displayed center.
 The shadow follows the highest supporting surface beneath the ball, stays on
 the floor under a bridge, grows and softens with height, and follows goal
 dissolve/return visibility. It is a ground projection of the current position,
@@ -57,10 +83,13 @@ pitch boundaries preserve player movement; out-of-bounds kicks, tools and pair
 contacts are corrected before a simulation tick is published. Goal pockets are
 part of the playable enclosure. Separate Blender goal and scoreboard models are components of each shared pitch
 object. Goal frames and scoreboard supports have authored physical boundaries;
-net cages react to accepted goals. Thick freestanding boards use modeled,
+netting flexes around the accepted goal location and team-colored ribbons
+mark the scoring end. Pennants and additional field paint distinguish the
+sidelines and penalty areas. Thick freestanding boards use modeled,
 instanced seven-segment digits that update from accepted pitch state. The
 accessible HUD shows the nearest pitch's shared score. Campus and pitch models
-ship under the manifest's digest directory, while map ID remains `team-world-campus-v2`. Scores are transient, saturate at 999999 and reset
+ship under the manifest's digest directory for `team-world-campus-v3`.
+Scores are transient, saturate at 999999 and reset
 when the room empties, with no training credit or individual ranking.
 
 This adapts Canvas's accepted-ball, capture-once, hold-and-score pattern. The
@@ -155,11 +184,12 @@ keyboard movement, blur, pointer cancellation and mode changes cancel steering.
 
 Approved nearby objects expose state-dependent buttons and direct model taps.
 The courtyard lamp uses Kenney's CC0 Furniture Kit `lampSquareFloor.glb`, bundled
-with its original license in `assets/team-world/kenney/`. It drives a real
+with its original license in `assets/team-world/kenney/`. The shade sits on a
+tapered post with reflective bands. Both respond to taps, and the switch drives a
 point light, emissive shade and depth-tested ground pool. The switch is shared
 transient room state, including late joins and host handoff; the nine-tick
 switch debounce also disables the button briefly. The app supplies the model,
-labels and picking; zmap 0.1.5 owns sequenced commands, approved actions, distance,
+labels and picking. Zoomap 0.1.12 owns sequenced commands, approved actions, distance,
 line-of-sight and movement-lock checks. Both relay and browser install the same
 behavior and require the interaction protocol capability.
 
@@ -172,9 +202,11 @@ smearing has been reproduced or eliminated.
 ## Authority and deployment boundary
 
 Browser and isolated relay manifests must pin the same Zoomap tarball and
-integrity. `test:world` enforces that contract; the dev pipeline also starts the
-published relay image and checks its health before touching the droplet. This
-catches missing exports or map/behavior incompatibility in the actual container.
+integrity. `test:world` enforces that contract. Ship the app, map, asset
+manifest and relay together. Each join or reconnect prefixes the one-use ticket
+with the map ID. The relay rejects a missing or mismatched prefix before
+redeeming the ticket. A stale browser must refresh. Roll back the app and
+relay together and allow transient rooms to restart.
 
 The frontend remains Vinext/Cloudflare. `services/team-world/server.mjs` is a
 separate Node relay; `zmap/server` is never imported by a Worker or browser route.
@@ -197,8 +229,8 @@ state is converted, shared, dual-written or selected as a fallback.
 Run one API writer and one relay. API restart invalidates ephemeral grants;
 relay restart drops transient rooms. Normal socket reconnect obtains fresh
 credentials; terminal access denial presents an explicit retry. Production
-restart/rollback qualification remains open. Dev uses the gated same-origin
-WebSocket topology described in `DEV_ENVIRONMENT.md`.
+restart/rollback qualification remains open. Hosted dev is retired. See
+[local qualification](DEV_ENVIRONMENT.md) for the release boundary.
 
 ## Run the isolated local integration
 
