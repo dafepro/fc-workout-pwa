@@ -1,4 +1,58 @@
 import { test, expect } from "@playwright/test";
+for (const moving of [0, 1])
+  test(`a sideways ground pass plants the left boot and connects with the right instep, moving=${moving}`, async ({
+    page,
+  }) => {
+    test.skip(process.env.E2E_CAMPUS_REVIEW !== "1");
+    await page.goto(
+      `http://127.0.0.1:3006/tools/team-world/motion-review.html?strike=ground&simulation=1&moving=${moving}`,
+    );
+    await expect(page.locator("#result")).toContainText("ready");
+    const frames = await page.evaluate(async () => {
+      const path = "/tools/team-world/motion-review.ts";
+      const { kickFrame, measurements } = await import(path);
+      const frames = [];
+      for (let i = 0; i <= 60; i++) {
+        kickFrame(i);
+        frames.push(measurements(String(i)));
+      }
+      return frames;
+    });
+    const { boot, target, strike, ballVelocity } = frames[12];
+    expect(strike).toBe("ground");
+    expect(ballVelocity[0]).toBeGreaterThan(5);
+    const reach = Math.hypot(
+      boot[0] - target.x,
+      boot[1] - target.y,
+      boot[2] - target.z,
+    );
+    expect(reach).toBeGreaterThan(0.28);
+    expect(reach).toBeLessThan(0.39);
+    const [x, , z] = frames[7].joints.foot_L;
+    for (const { joints } of frames.slice(7, 13)) {
+      expect(
+        Math.hypot(joints.foot_L[0] - x, joints.foot_L[2] - z),
+      ).toBeLessThan(0.015);
+    }
+    expect(Math.min(...frames.map((f) => f.minimumY))).toBeGreaterThan(-0.005);
+    for (let i = 1; i < frames.length; i++) {
+      const head = frames[i].joints.head;
+      expect(
+        Math.hypot(
+          ...head.map(
+            (v: number, j: number) => v - frames[i - 1].joints.head[j],
+          ),
+        ),
+      ).toBeLessThan(0.25);
+    }
+    if (moving) expect(frames[60].worldZ - frames[0].worldZ).toBeGreaterThan(5);
+    else
+      expect(frames[60].joints.hips[0]).toBeCloseTo(
+        frames[0].joints.hips[0],
+        2,
+      );
+  });
+
 test("shooting leg carries momentum through contact", async ({ page }) => {
   test.skip(process.env.E2E_CAMPUS_REVIEW !== "1");
   await page.goto("http://127.0.0.1:3006/tools/team-world/motion-review.html");
@@ -279,7 +333,10 @@ for (const style of ["header", "bicycle"])
         return result;
       });
       const impact = frames[12];
-      expect(impact.strike).toBe(style);
+      for (const frame of frames.slice(0, 13)) expect(frame.strike).toBe(style);
+      expect(
+        Math.abs(impact.target.y - floor - (style === "header" ? 2.1 : 3)),
+      ).toBeLessThan(0.01);
       const point = style === "header" ? impact.forehead : impact.boot;
       expect(
         Math.hypot(
@@ -288,9 +345,22 @@ for (const style of ["header", "bicycle"])
           point[2] - impact.target.z,
         ),
       ).toBeLessThan(0.48);
-      expect(
-        Math.hypot(impact.ballVelocity[0], impact.ballVelocity[2]),
-      ).toBeGreaterThan(4.5);
+      // The moving player closes to 0.55m. The stationary one is just
+      // beyond the close zone at 0.67m, so the shot travels slightly faster.
+      const closeSpeed = 2.8;
+      const shot = moving
+        ? closeSpeed
+        : closeSpeed +
+          (6.1 - closeSpeed) * ((Math.hypot(0.3, 0.6) - 0.65) / 0.65);
+      const speed =
+        shot * (style === "header" ? 0.82 : 1.15) * Math.exp(-0.04 / 30);
+      const [vx, vy, vz] = impact.ballVelocity;
+      expect(Math.hypot(vx, vz)).toBeCloseTo(speed, 3);
+      expect(Math.atan2(vx, vz)).toBeCloseTo(
+        Math.atan2(impact.target.x, impact.target.z - impact.worldZ),
+        3,
+      );
+      expect(vy).toBeCloseTo((style === "header" ? 2.2 : 4.2) - 5.4 / 30, 2);
       expect(
         Math.min(...frames.map((f) => f.minimumY)) - floor,
       ).toBeGreaterThan(-0.025);
