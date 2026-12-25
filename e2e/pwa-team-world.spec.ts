@@ -582,6 +582,73 @@ test("idle overlays avoid frame-by-frame DOM churn and fullscreen respects the r
   expect(pixels).toBeLessThanOrEqual(1_500_001);
 });
 
+test("a pass lights the shared court for a late teammate and survives host departure", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(60000);
+  const host = observe(page);
+  const friend = await browser.newContext({
+    reducedMotion: "reduce",
+    viewport: { width: 320, height: 720 },
+  });
+  const other = await friend.newPage();
+  const peer = observe(other);
+  const status = (p: Page) => p.getByRole("status", { name: "Passing gates" });
+  try {
+    await loginAsMason(page);
+    await page.goto("/team-world");
+    await expect(status(page)).toContainText("0 / 3", { timeout: 15000 });
+    await page.getByRole("button", { name: "Kick ball", exact: true }).click();
+    await expect(status(page)).toContainText("1 / 3");
+    await loginAsAva(other);
+    await other.goto("/team-world");
+    await expect(status(other)).toContainText("1 / 3", { timeout: 15000 });
+    await expect(page.getByText("2 players", { exact: true })).toBeVisible();
+    await expect
+      .poll(() => peer.state?.objects?.instances["passing-court"])
+      .toMatchObject({
+        hits: (
+          host.state!.objects!.instances["passing-court"] as { hits: number[] }
+        ).hits,
+      });
+    const field = (await other.locator(".team-world").boundingBox())!;
+    const lastTab = (await other
+      .locator(".team-world-dock summary")
+      .last()
+      .boundingBox())!;
+    expect(lastTab.x + lastTab.width).toBeLessThanOrEqual(
+      field.x + field.width,
+    );
+    const lamp = (await other
+      .getByRole("button", { name: "Turn courtyard lamp on" })
+      .boundingBox())!;
+    const dev = await other.locator(".team-world-debug").boundingBox();
+    if (dev) expect(lamp.y + lamp.height).toBeLessThanOrEqual(dev.y);
+    const court = (await status(other).boundingBox())!;
+    expect(court.x + court.width).toBeLessThanOrEqual(lamp.x);
+    await expect
+      .poll(() => {
+        const players = Object.values(peer.state?.players ?? {});
+        return players.length === 2
+          ? Math.hypot(players[0].x - players[1].x, players[0].z - players[1].z)
+          : 0;
+      })
+      .toBeGreaterThan(1);
+    const firstIsHost = host.protocol.snapshot().isHost;
+    const survivor = firstIsHost ? other : page;
+    await (firstIsHost ? page : other).close();
+    await expect(survivor.getByText("1 player", { exact: true })).toBeVisible();
+    await expect(
+      survivor.getByText("Live together", { exact: true }),
+    ).toBeVisible();
+    await expect(status(survivor)).toContainText("1 / 3");
+    expect([...host.errors, ...peer.errors]).toEqual([]);
+  } finally {
+    await friend.close();
+  }
+});
+
 test("nearby item actions share lamp state with a teammate", async ({
   page,
   browser,
@@ -955,6 +1022,29 @@ test.describe("required asset preparation", () => {
         const held = new Promise<void>((resolve) => {
           release = resolve;
         });
+        // A cold shader compile after joining can immediately forfeit hosting.
+        if (mode === "ready")
+          await page.addInitScript(() => {
+            let drawn = false;
+            const draw = WebGL2RenderingContext.prototype.drawElements;
+            WebGL2RenderingContext.prototype.drawElements = function (...args) {
+              if (
+                this.canvas instanceof HTMLCanvasElement &&
+                this.canvas.closest(".team-world-canvas")
+              )
+                drawn = true;
+              return draw.apply(this, args);
+            };
+            const Socket = window.WebSocket;
+            window.WebSocket = class extends Socket {
+              constructor(url: string | URL, protocols?: string | string[]) {
+                super(url, protocols);
+                if (new URL(url, location.href).pathname === "/room")
+                  document.documentElement.dataset.campusDrawnBeforeJoin =
+                    String(drawn);
+              }
+            };
+          });
         let cannonRequested = false;
         let sockets = 0;
         page.on("pageerror", (error) => errors.push(error.message));
@@ -996,6 +1086,10 @@ test.describe("required asset preparation", () => {
               page.getByText("Live together", { exact: true }),
             ).toBeVisible();
             expect(sockets).toBe(1);
+            await expect(page.locator("html")).toHaveAttribute(
+              "data-campus-drawn-before-join",
+              "true",
+            );
           } else if (mode === "failure") {
             await expect(
               page.getByText(/Team World could not open/).first(),

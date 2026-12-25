@@ -30,6 +30,15 @@ behavior, preventing a type-only label from disguising inert art as an Item.
 Capabilities that need new simulation behavior must be implemented and tested in
 Canvas before the catalog exposes them.
 
+## Soccer presentation
+
+The mini-goal and robot goalie share inline SVG artwork across the picker,
+inventory and placed items. The picker stays still. Placed props use the
+displayed Canvas frame for net response, goalkeeper lean and ball streaks.
+Reduced motion keeps the score and positions. Canonical Canvas state still
+controls ownership, saves and collisions. Presence can arrive before the
+renderer starts, so bench seats are projected only after a viewport is available.
+
 ## Current classification
 
 - Bolt, fire, star, soccer, shield, target, rainbow, lion, rocket, sparkles,

@@ -6,19 +6,17 @@ import {
   validSimulation,
   validateMap,
 } from "zmap/core";
-import { cannonBehavior, switchBehavior } from "zmap";
-import { soccerBehavior } from "../../app/team-world/soccer.mjs";
+import { worldBehaviors } from "../../app/team-world/behaviors.mjs";
 import map from "../../app/team-world/world.json" with { type: "json" };
-const behaviors = [cannonBehavior, switchBehavior, soccerBehavior];
 function setup() {
-  validateMap(map, behaviors);
-  const state = initialSimulation(map, behaviors);
+  validateMap(map, worldBehaviors);
+  const state = initialSimulation(map, worldBehaviors);
   const pitch = map.objects.find((o) => o.behavior === "soccer");
   const ball = state.toys[pitch.config.ball];
   const score = state.objects.instances[pitch.id];
   const step = (n = 1) => {
     for (let i = 0; i < n; i++)
-      stepWorld(map, state, {}, [], [], [], behaviors);
+      stepWorld(map, state, {}, [], [], [], worldBehaviors);
   };
   return { state, pitch, ball, score, step };
 }
@@ -38,14 +36,14 @@ test("a swept goal counts once, holds, dissolves, returns to midfield and rearms
   const restored = structuredClone(state);
   for (let i = 0; i < 50; i++) {
     step();
-    stepWorld(map, restored, {}, [], [], [], behaviors);
+    stepWorld(map, restored, {}, [], [], [], worldBehaviors);
   }
   assert.deepEqual(state, restored);
   assert.equal(score.phase, "play");
   assert.ok(Math.abs(ball.x - pitch.position.x) < 1e-8);
   assert.ok(Math.abs(ball.z - pitch.position.z) < 1e-8);
   assert.ok(ball.teleportEpoch > 0);
-  assert.ok(validSimulation(state, map, [], behaviors));
+  assert.ok(validSimulation(state, map, [], worldBehaviors));
   ball.x = pitch.position.x - pitch.config.halfLength + 0.5;
   ball.vx = -30;
   step(3);
@@ -77,7 +75,7 @@ test("an authored midfield strike can reach the far goal at the slower ball pace
       [],
       [],
       [],
-      behaviors,
+      worldBehaviors,
     );
     farthest = Math.max(farthest, ball.x);
   }
@@ -126,8 +124,8 @@ test("high and wide shots never score and every published ball stays inside its 
 test("malformed score and phase checkpoints are rejected", () => {
   const { state, score } = setup();
   score.burgundy = -1;
-  assert.equal(validSimulation(state, map, [], behaviors), false);
+  assert.equal(validSimulation(state, map, [], worldBehaviors), false);
   score.burgundy = 0;
   score.phase = "arbitrary";
-  assert.equal(validSimulation(state, map, [], behaviors), false);
+  assert.equal(validSimulation(state, map, [], worldBehaviors), false);
 });

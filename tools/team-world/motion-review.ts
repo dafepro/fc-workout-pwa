@@ -2,15 +2,15 @@ import * as THREE from "three";
 import { loadActionKit } from "../../app/team-world/adapters/characters";
 import { installCharacterSilhouette } from "../../app/team-world/adapters/character-occlusion";
 import { initialSimulation } from "zmap/core";
-import { aerialSimulation } from "./aerial-simulation";
+import { strikeSimulation } from "./aerial-simulation";
 const kit = await loadActionKit(() => {});
 const params = new URLSearchParams(location.search);
 const floorY = Number(params.get("floor") ?? 0);
 const strikeStyle = params.get("strike");
+const aerial = strikeStyle === "header" || strikeStyle === "bicycle";
 const simulated =
-  params.get("simulation") === "1" &&
-  (strikeStyle === "header" || strikeStyle === "bicycle")
-    ? aerialSimulation(strikeStyle, params.get("moving") === "1", floorY)
+  params.get("simulation") === "1" && (aerial || strikeStyle === "ground")
+    ? strikeSimulation(strikeStyle, params.get("moving") === "1", floorY)
     : undefined;
 const angleControl = (() => {
   const element = document.querySelector("#angle");
@@ -337,7 +337,7 @@ document.querySelector("#kick")!.addEventListener("click", () => {
   const baseline = measurements("Baseline");
   for (let i = 0; i <= 86; i++) {
     kickFrame(i);
-    const label = (strikeStyle ? aerialStages : stages).get(i);
+    const label = (aerial ? aerialStages : stages).get(i);
     if (!label) continue;
     poses.push(measurements(label));
     const card = document.createElement("figure");
@@ -390,17 +390,13 @@ document.querySelector("#play")!.addEventListener("click", () => {
 
 function renderAngle(degrees: number) {
   const angle = THREE.MathUtils.degToRad(degrees);
-  camera.zoom = params.get("strike") ? 1 : 1.35;
+  camera.zoom = aerial ? 1 : 1.35;
   camera.position.set(
     Math.sin(angle) * 8,
     floorY + 1.3,
     Math.cos(angle) * 8 + character.object.position.z,
   );
-  camera.lookAt(
-    0,
-    floorY + (strikeStyle ? 1.4 : 1.05),
-    character.object.position.z,
-  );
+  camera.lookAt(0, floorY + (aerial ? 1.4 : 1.05), character.object.position.z);
   camera.updateProjectionMatrix();
   renderer.render(scene, camera);
 }

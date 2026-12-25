@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { createAuthority } from "./authority.mjs";
+import map from "../../app/team-world/world.json" with { type: "json" };
 
 test("relay retains grants privately, binds the room and rechecks revocation", async () => {
   let revoked = false,
@@ -40,8 +41,14 @@ test("relay retains grants privately, binds the room and rechecks revocation", a
       baseURL: `http://127.0.0.1:${server.address().port}`,
       key: "relay-secret",
     });
+    for (const stale of ["ticket", "team-world-campus-v2:ticket"]) {
+      assert.equal(
+        await authority.authenticate(stale, "team:one:world:v3"),
+        null,
+      );
+    }
     const identity = await authority.authenticate(
-      "ticket",
+      map.id + ":ticket",
       "team:one:world:v3",
     );
     assert.deepEqual(identity, {

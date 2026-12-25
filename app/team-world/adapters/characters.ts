@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { supportAt, top } from "zmap/core";
 import { createKickPose } from "./kick";
+import { createCharacterMotion } from "./character-motion";
+import { createCharacterShadow, createShadowMask } from "./ball-shadow";
 import { createCharacterOcclusion } from "./character-occlusion";
 import {
   AvatarLibrary,
@@ -129,23 +131,53 @@ export async function loadActionKit(
   const choices = [
     {
       id: "burgundy",
-      hair: "hair-sweep",
-      skin: "#c68b60",
-      color: "#782e43",
+      parts: {
+        hair: "hair-sweep",
+        shirt: "shirt-matchday",
+        bottom: "bottom-matchday",
+        eyewear: "acc-matchday-sport",
+      },
+      colors: {
+        skin: "#c68b60",
+        hair: "#302922",
+        primary: "#782e43",
+        secondary: "#782e43",
+        trim: "#ffc761",
+      },
       weight: 0,
     },
     {
       id: "saffron",
-      hair: "hair-halo",
-      skin: "#855538",
-      color: "#d4a149",
+      parts: {
+        hair: "hair-halo",
+        shirt: "shirt-melon-club",
+        headwear: "hat-frog-days",
+        eyewear: "acc-bolt-mode",
+      },
+      colors: {
+        skin: "#855538",
+        hair: "#302922",
+        primary: "#d4a149",
+        secondary: "#174336",
+        trim: "#bce875",
+      },
       weight: 0.55,
     },
     {
       id: "sage",
-      hair: "hair-pony",
-      skin: "#edc39d",
-      color: "#337f7d",
+      parts: {
+        hair: "hair-pony",
+        shirt: "shirt-courtside",
+        bottom: "bottom-courtside",
+        headwear: "hat-courtside-visor",
+      },
+      colors: {
+        skin: "#edc39d",
+        hair: "#ac793e",
+        primary: "#337f7d",
+        secondary: "#337f7d",
+        trim: "#90e0ca",
+      },
       weight: -0.35,
     },
   ];
@@ -154,32 +186,9 @@ export async function loadActionKit(
     const prepared = await Promise.allSettled(
       choices.map(async (choice) => {
         const recipe = defaultRecipe(catalog);
-        recipe.parts.hair = choice.hair;
-        if (choice.id === "burgundy")
-          Object.assign(recipe.parts, {
-            shirt: "shirt-matchday",
-            bottom: "bottom-matchday",
-            eyewear: "acc-matchday-sport",
-          });
-        if (choice.id === "sage")
-          Object.assign(recipe.parts, {
-            shirt: "shirt-courtside",
-            bottom: "bottom-courtside",
-            headwear: "hat-courtside-visor",
-          });
-        if (choice.id === "saffron")
-          Object.assign(recipe.parts, {
-            shirt: "shirt-melon-club",
-            headwear: "hat-frog-days",
-            eyewear: "acc-bolt-mode",
-          });
+        Object.assign(recipe.parts, choice.parts);
         recipe.body = { weight: choice.weight };
-        recipe.colors = {
-          skin: choice.skin,
-          hair: choice.id === "sage" ? "#ac793e" : "#302922",
-          primary: choice.color,
-          secondary: "#29383d",
-        };
+        recipe.colors = choice.colors;
         appearances.set(choice.id, await library.prepare(recipe));
       }),
     );
@@ -202,6 +211,7 @@ export async function loadActionKit(
     throw error;
   }
   let closed = false;
+  const shadowMask = createShadowMask();
   const toyRadii = new Map<string, number>();
   let worldMap: WorldMap | undefined;
   const cannonIds = new Set<string>();
@@ -255,7 +265,10 @@ export async function loadActionKit(
     let session: string | null = null,
       loadError: string | null = null;
     let impact: WorldActionEvent | undefined;
-    let displayedFacing: number | undefined, previousTime: number | undefined;
+    const playerMotion = createCharacterMotion();
+    const rig = avatar.attachmentView();
+    const chest = rig?.sockets.get("chest"),
+      head = rig?.sockets.get("head");
     const wield = new WieldController(
       avatar,
       wieldLibrary,
@@ -291,18 +304,8 @@ export async function loadActionKit(
         },
       },
     );
-    const shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.38, 24),
-      new THREE.MeshBasicMaterial({
-        color: "#344a48",
-        transparent: true,
-        opacity: 0.17,
-        depthWrite: false,
-      }),
-    );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.009;
-    root.add(shadow);
+    const shadow = createCharacterShadow(shadowMask);
+    root.add(shadow.mesh);
     const cableGeometry = new THREE.BufferGeometry().setAttribute(
       "position",
       new THREE.Float32BufferAttribute(new Float32Array(6), 3),
@@ -414,7 +417,7 @@ export async function loadActionKit(
         wield.dispose();
         avatar.dispose();
         dust.dispose();
-        for (const object of [shadow, cable, pulse, dust, aim]) {
+        for (const object of [shadow.mesh, cable, pulse, dust, aim]) {
           object.geometry.dispose();
           object.material.dispose();
           object.removeFromParent();
@@ -458,34 +461,21 @@ export async function loadActionKit(
               (tick - action.performance.equipmentStarted) / 30,
             ),
           });
-        const targetFacing = body.facing;
-        const dt =
-          previousTime === undefined
-            ? 0
-            : Math.max(0, Math.min(0.1, time - previousTime));
-        if (
-          displayedFacing === undefined ||
-          previousTime === undefined ||
-          time < previousTime ||
-          time - previousTime > 0.25 ||
-          context.reducedMotion
-        )
-          displayedFacing = targetFacing;
-        else
-          displayedFacing +=
-            Math.atan2(
-              Math.sin(targetFacing - displayedFacing),
-              Math.cos(targetFacing - displayedFacing),
-            ) *
-            (1 - Math.exp(-18 * dt));
-        previousTime = time;
-        avatar.object.rotation.y = displayedFacing - body.facing;
+        const pose = playerMotion(
+          body,
+          time,
+          context.state,
+          worldMap,
+          context.reducedMotion,
+          !!tool || !!action?.performance?.emote,
+        );
+        avatar.object.rotation.y = pose.facing - body.facing;
         const motion = fieldCharacterMotion(
           body,
           action,
           tick,
           context.reducedMotion,
-          displayedFacing,
+          pose.facing,
         );
         // A nearby accepted launch gets a brief startled crouch. This is a pose,
         // not a local impulse, and never interrupts a player's equipped action.
@@ -516,6 +506,10 @@ export async function loadActionKit(
           }
         }
         avatar.update(time, motion);
+        // Apply only to the upper body after the authored foot contacts.
+        if (pose.lean) chest?.rotateZ(pose.lean);
+        if (pose.headYaw) head?.rotateY(pose.headYaw);
+        if (pose.headPitch) head?.rotateX(pose.headPitch);
         const support =
           worldMap && supportAt(worldMap, body.x, body.z, body.y + 0.25);
         poseKick(
@@ -525,7 +519,9 @@ export async function loadActionKit(
           context.reducedMotion,
           support ? top(support, body.z) : 0,
           body.strike ? toyRadii.get(body.strike.toy) : undefined,
+          pose.shot,
         );
+        shadow.update(body, support, rig?.root.position, pose.facing);
         root.updateWorldMatrix(true, true);
         cable.visible = false;
         pulse.visible = false;
@@ -671,6 +667,7 @@ export async function loadActionKit(
       if (closed) return;
       closed = true;
       for (const item of [...owned]) item.dispose();
+      shadowMask.dispose();
       toyRadii.clear();
       cannonIds.clear();
       library.dispose();

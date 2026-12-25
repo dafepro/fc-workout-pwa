@@ -277,12 +277,18 @@
     padding: 0.4rem;
   }
   .team-world-dock {
-    gap: 0.25rem;
-    padding: 0.35rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: calc(100% - 1rem);
+    max-width: 23rem;
+    gap: 0.2rem;
+    padding: 0.25rem;
   }
   .team-world summary {
-    font-size: 0.75rem;
-    padding: 0.5rem 0.65rem;
+    white-space: normal;
+    font-size: clamp(0.68rem, 3.3vw, 0.8rem);
+    padding: 0.5rem 0.1rem;
+    text-align: center;
   }
 }
 @media (max-height: 480px) and (orientation: landscape) {
@@ -320,6 +326,52 @@
   }
 }
 
+.team-world-passing {
+  position: absolute;
+  z-index: 2;
+  top: 9.35rem;
+  left: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: #0a3034ee;
+  padding: 0.48rem 0.75rem;
+  border-radius: 0.8rem;
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+.team-world-passing b {
+  color: #d4ff69;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 480px) {
+  .team-world-passing {
+    top: max(5.5rem, calc(env(safe-area-inset-top) + 4.75rem));
+    left: 0.75rem;
+    max-width: calc(100% - 7rem);
+    font-size: 0.7rem;
+    padding: 0.45rem 0.55rem;
+    min-height: 44px;
+  }
+  .team-world-passing b {
+    white-space: nowrap;
+  }
+  .team-world-item-actions button {
+    font-size: 0.75rem;
+    padding: 0.4rem;
+    min-width: 4.6rem;
+  }
+  .team-world-score[data-court="true"] {
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .team-world-hint {
+    font-size: 0.7rem;
+    text-align: center;
+  }
+}
 .team-world-score {
   position: absolute;
   top: 5.5rem;
@@ -357,11 +409,6 @@
   right: 1rem;
   bottom: 9rem;
   z-index: 3;
-}
-@media (max-width: 480px) {
-  .team-world-item-actions {
-    top: 9.5rem;
-  }
 }
 
 .team-world-connection {
@@ -417,7 +464,7 @@
   font-size: 0.8rem;
 }
 .team-world-debug:not([open]) {
-  top: 13rem;
+  top: max(8.75rem, calc(env(safe-area-inset-top) + 8rem));
   width: auto;
 }
 .team-world-debug[open] {
@@ -432,6 +479,18 @@
   z-index: 1;
   padding: 0.6rem 0.8rem;
   cursor: pointer;
+}
+@media (max-width: 480px) {
+  .team-world-debug:not([open]) > summary {
+    font-size: 0.68rem;
+    padding: 0.8rem 0.42rem;
+  }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  .team-world-debug:not([open]) {
+    top: 5.5rem;
+    right: 7rem;
+  }
 }
 .team-world-debug-content {
   padding: 0 0.8rem 0.8rem;

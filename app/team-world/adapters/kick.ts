@@ -212,6 +212,8 @@ export function createKickPose() {
   const contactPoint = new THREE.Vector3(),
     ball = new THREE.Vector3(),
     correction = new THREE.Vector3();
+  const plant = new THREE.Vector3();
+  let planted = false;
   function sole(bone: THREE.Bone | undefined) {
     let minimum = Infinity;
     if (bone)
@@ -230,12 +232,14 @@ export function createKickPose() {
     reducedMotion: boolean,
     floorY = 0,
     ballRadius = 0.3,
+    groundAim?: number,
   ) => {
     const remaining = body.kick ?? 0,
       strike = body.strike;
     const dt = lastTime === undefined ? 0 : time - lastTime;
     lastTime = time;
     if (remaining > previous + 0.05) {
+      planted = false;
       activeStrike = strike;
       strikeAim = 0;
       hasAim = false;
@@ -257,11 +261,12 @@ export function createKickPose() {
       );
     }
     previous = remaining;
-    const view = avatar.attachmentView();
-    if (!view || elapsed >= duration || reducedMotion) {
-      if (elapsed >= duration || reducedMotion) activeStrike = undefined;
+    if (elapsed >= duration || reducedMotion) {
+      activeStrike = undefined;
       return;
     }
+    const view = avatar.attachmentView();
+    if (!view) return;
     if (fittedRoot !== view.root) {
       fittedRoot = view.root;
       soles.clear();
@@ -305,15 +310,16 @@ export function createKickPose() {
       ? smooth(elapsed / 0.055) * (1 - smooth((elapsed - duration + 0.2) / 0.2))
       : smooth(elapsed / 0.11) * (1 - smooth((elapsed - 0.72) / 0.24));
     avatar.object.updateWorldMatrix(true, true);
-    const localTarget = activeStrike
-      ? avatar.object.worldToLocal(
-          new THREE.Vector3(
-            activeStrike.target.x,
-            activeStrike.target.y,
-            activeStrike.target.z,
-          ),
-        )
-      : undefined;
+    const localTarget =
+      aerial && activeStrike
+        ? avatar.object.worldToLocal(
+            new THREE.Vector3(
+              activeStrike.target.x,
+              activeStrike.target.y,
+              activeStrike.target.z,
+            ),
+          )
+        : undefined;
     if (aerial && localTarget && (!hasAim || elapsed <= 0.2)) {
       const nextAim =
         Math.atan2(localTarget.x, localTarget.z) +
@@ -452,11 +458,41 @@ export function createKickPose() {
     }
     avatar.object.getWorldPosition(origin);
     avatar.object.updateWorldMatrix(true, true);
-    const left = sole(view.sockets.get("foot_L"));
+    const supportBoot = view.sockets.get("foot_L");
+    const left = sole(supportBoot);
     const right = sole(view.sockets.get("foot_R"));
     const lift = sample(poses, elapsed, (pose) => pose.lift);
     // Use the actual boots so different approved bodies share the same floor.
-    view.root.position.y += (lift - Math.min(left, right)) * weight;
+    const clearance = Math.min(left, right);
+    view.root.position.y +=
+      lift * weight - (clearance < 0 ? clearance : clearance * weight);
+    if (groundAim !== undefined && supportBoot && strike && elapsed < 0.4) {
+      // On this fitted rig the toe reaches 65cm forward at impact. Step into
+      // longer passes and keep the support ankle fixed until the follow-through.
+      if (!planted || elapsed <= 0.115) {
+        const until = 0.2 - elapsed;
+        const x = body.x + body.vx * until,
+          z = body.z + body.vz * until;
+        const distance = Math.hypot(strike.target.x - x, strike.target.z - z);
+        const reach = THREE.MathUtils.clamp(
+          distance - ballRadius - 0.65,
+          -0.1,
+          0.43,
+        );
+        const sin = Math.sin(groundAim),
+          cos = Math.cos(groundAim);
+        plant.set(x + sin * reach - cos * 0.3, 0, z + cos * reach + sin * 0.3);
+        planted = true;
+      }
+      point.setFromMatrixPosition(supportBoot.matrixWorld);
+      correction.copy(plant).sub(point).setY(0).clampLength(0, 0.54);
+      point.copy(origin).add(correction);
+      avatar.object.worldToLocal(point);
+      const step = smooth(elapsed / 0.115);
+      const release = smooth((elapsed - 0.2) / 0.2);
+      view.root.position.addScaledVector(point, step * (1 - release));
+      view.root.position.y += 0.045 * Math.sin(Math.PI * step);
+    } else planted = false;
     avatar.object.updateWorldMatrix(true, true);
   };
 }

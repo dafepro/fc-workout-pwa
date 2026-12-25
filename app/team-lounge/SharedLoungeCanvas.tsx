@@ -63,6 +63,7 @@ import {
   type LoungeItemChoice,
 } from "./lounge-items";
 import {
+  createLoungeAvatarProjection,
   resolveLoungeAvatarOverlays,
   type LoungeAvatarOverlay,
 } from "./lounge-presence";
@@ -92,7 +93,6 @@ const visitorAnchors = [
   { x: 48, y: 125 },
 ] as const;
 
-const MINI_GOAL_DEFINITION_ID = "zoomigo-prop-play-mini-goal";
 const DUCK_POND_DEFINITION_ID = "zoomigo-prop-play-duck-pond";
 const HAMMOCK_DEFINITION_ID = "zoomigo-prop-play-hammock";
 const PINBALL_BUMPER_DEFINITION_ID = "zoomigo-prop-play-pinball-bumper";
@@ -101,6 +101,7 @@ const GOAL_CONFETTI_PARTICLE_COUNT = 100;
 const GOAL_CONFETTI_COLORS = ["#ffdc3f", "#22d3a8", "#ff617c", "#7dd3fc"];
 const LOUNGE_AVATAR_DIAMETER_WORLD = 13.5;
 const LOUNGE_BENCH_AVATAR_DIAMETER_WORLD = 9.6;
+const LOUNGE_DELTA_HZ = 30;
 const LOUNGE_BENCH_ANCHORS = [
   { x: 16, y: 106 },
   { x: 10.5, y: 106.5 },
@@ -130,16 +131,18 @@ function loadSavedChatPacks(
   return loadLoungeChatPackIDs(storage, unlocked, DEFAULT_ACTIVE_CHAT_PACK_IDS);
 }
 
-function goalScoreFor(
-  definitionID: string | undefined,
-  behaviorState: unknown,
-): number | undefined {
-  if (definitionID !== MINI_GOAL_DEFINITION_ID) return undefined;
+function goalScoreFor(behaviorState: unknown): number {
   if (!behaviorState || typeof behaviorState !== "object") return 0;
   const score = (behaviorState as { goalScore?: unknown }).goalScore;
   return typeof score === "number" && Number.isInteger(score) && score >= 0
     ? score % 100
     : 0;
+}
+
+function keeperLean({ vx, vy, rotation }: Readonly<RenderEntity>): number {
+  // Resolve speed along the placed rail, including sideways and inverted goals.
+  const speed = vx * Math.cos(rotation) + vy * Math.sin(rotation);
+  return speed > 4 ? 1 : speed < -4 ? -1 : 0;
 }
 
 function duckFlockFor(
@@ -503,10 +506,16 @@ export function SharedLoungeCanvas({
     let runtime: CanvasRuntime | undefined;
     let participants: readonly ParticipantPresence[] = [];
     let projections: readonly OverlayEntityProjection[] = [];
-    let canonicalEntities: readonly Readonly<RenderEntity>[] = [];
+    const canonicalEntities = new Map<string, Readonly<RenderEntity>>();
+    let footballFrame: ReadonlyMap<string, Readonly<RenderEntity>> = new Map();
+    let localCanonical: Readonly<RenderEntity> | undefined;
     const visualDefinitions = new Map(
       [...beachBoardwalkDefinitions, ...loungeItemDefinitions].map(
-        (definition) => [definition.definitionId, definition.visual] as const,
+        ({ definitionId, visual }) =>
+          [
+            definitionId,
+            { visual, item: loungeItemForDefinition(definitionId) },
+          ] as const,
       ),
     );
     let failureReported = false;
@@ -517,6 +526,10 @@ export function SharedLoungeCanvas({
     let unsubscribeEffects: () => void = () => undefined;
     const stopPreservingNativeScroll = preserveNativeCanvasScroll(mount);
     const localAvatarEntityID = `avatar:${playerID}`;
+    const projectAvatars = createLoungeAvatarProjection(
+      localAvatarEntityID,
+      LOUNGE_DELTA_HZ,
+    );
     const updateConnectionState = (next: "online" | "reconnecting") => {
       if (disposed) return;
       setConnectionState(next);
@@ -543,15 +556,15 @@ export function SharedLoungeCanvas({
       onStateChange("error");
     };
 
+    // Presence can arrive before Pixi has a renderer. Project the fixed bench
+    // only after the first frame and again when the viewport changes.
+    let benchProjections: NonNullable<
+      ReturnType<CanvasRuntime["projectWorldPoint"]>
+    >[] = [];
     const publishOverlays = () => {
-      if (disposed) return;
+      if (disposed || !projectionFrameRef.current) return;
       const localProjection = projections.find(
         ({ entityId }) => entityId === localAvatarEntityID,
-      );
-      const localCanonical = canonicalEntities.find(
-        ({ id, kind, userId }) =>
-          id === localAvatarEntityID ||
-          (kind === "avatar" && userId === playerID),
       );
       if (localProjection) {
         mount.dataset.playerX = localProjection.world.x.toFixed(3);
@@ -569,21 +582,14 @@ export function SharedLoungeCanvas({
           roster: rosterRef.current,
           participants,
           projections,
-          benchProjections: LOUNGE_BENCH_ANCHORS.flatMap((anchor) => {
-            const projection = runtime?.projectWorldPoint(anchor);
-            return projection ? [projection] : [];
-          }),
+          benchProjections,
         }),
       );
       setItemOverlays(
         projections.flatMap((projection) => {
-          const item = loungeItemForDefinition(projection.definitionId);
-          const canonical = canonicalEntities.find(
-            ({ id }) => id === projection.entityId,
-          );
-          const visual = projection.definitionId
-            ? visualDefinitions.get(projection.definitionId)
-            : undefined;
+          const canonical = canonicalEntities.get(projection.entityId);
+          const { item, visual } =
+            visualDefinitions.get(projection.definitionId) ?? {};
           if (
             !item?.glyph ||
             !projection.inViewport ||
@@ -593,6 +599,7 @@ export function SharedLoungeCanvas({
             return [];
           }
           const systemOwned = !canonical.ownerUserId;
+          const displayed = footballFrame.get(projection.entityId) ?? canonical;
           const currentOwner = canonical.ownerUserId === playerID;
           const optimisticMove = optimisticItemMovesRef.current.get(
             projection.entityId,
@@ -633,6 +640,7 @@ export function SharedLoungeCanvas({
               label: item.label,
               glyph: item.glyph,
               imageSrc: item.imageSrc,
+              model: item.model,
               maxScale: item.maxScale,
               artOffset: item.artOffset,
               kind: item.kind,
@@ -647,6 +655,14 @@ export function SharedLoungeCanvas({
                   : "teammate",
               itemRevision: canonical.itemRevision ?? 0,
               visualLayer: visual.zIndex ?? 0,
+              ballMotion:
+                visual.zIndex === LoungeVisualLayer.BALL
+                  ? {
+                      spin: projection.rotation,
+                      vx: displayed.vx,
+                      vy: displayed.vy,
+                    }
+                  : undefined,
               visualSize:
                 item.kind === "lounge_prop"
                   ? {
@@ -658,10 +674,14 @@ export function SharedLoungeCanvas({
                         (projectionFrameRef.current?.viewport.scale ?? 1),
                     }
                   : undefined,
-              goalScore: goalScoreFor(
-                canonical.definitionId,
-                canonical.behaviorState,
-              ),
+              goalScore:
+                item.model === "mini-goal"
+                  ? goalScoreFor(displayed.behaviorState)
+                  : undefined,
+              keeperLean:
+                item.model === "robot-goalie"
+                  ? keeperLean(displayed)
+                  : undefined,
               duckFlock: duckFlockFor(
                 canonical.definitionId,
                 canonical.behaviorState,
@@ -787,7 +807,7 @@ export function SharedLoungeCanvas({
         spawnPointId: "arrival",
         rates: {
           inputHz: 60,
-          deltaHz: 30,
+          deltaHz: LOUNGE_DELTA_HZ,
           keyframeHz: 2,
           checkpointHz: 1,
         },
@@ -812,12 +832,23 @@ export function SharedLoungeCanvas({
         },
       );
       unsubscribeCanonical = runtime.subscribeCanonicalState(({ entities }) => {
-        canonicalEntities = entities;
+        canonicalEntities.clear();
+        localCanonical = undefined;
+        for (const entity of entities) {
+          if (entity.kind === "item") canonicalEntities.set(entity.id, entity);
+          if (
+            entity.id === localAvatarEntityID ||
+            (entity.kind === "avatar" && entity.userId === playerID)
+          ) {
+            localCanonical = entity;
+          }
+        }
         publishOverlays();
       });
       unsubscribeProjection = runtime.subscribeOverlayProjection(
         (snapshot) => {
-          projections = snapshot.entities;
+          projections = projectAvatars(snapshot);
+          footballFrame = presentation.takeFootballFrame();
           const nextAvatarDiameter =
             Math.round(
               snapshot.viewport.scale * LOUNGE_AVATAR_DIAMETER_WORLD * 10,
@@ -834,6 +865,21 @@ export function SharedLoungeCanvas({
               ? current
               : nextBenchAvatarDiameter,
           );
+          const oldView = projectionFrameRef.current?.viewport,
+            view = snapshot.viewport;
+          if (
+            !oldView ||
+            oldView.scale !== view.scale ||
+            oldView.width !== view.width ||
+            oldView.height !== view.height ||
+            oldView.offsetX !== view.offsetX ||
+            oldView.offsetY !== view.offsetY
+          ) {
+            benchProjections = LOUNGE_BENCH_ANCHORS.flatMap((anchor) => {
+              const projection = runtime?.projectWorldPoint(anchor);
+              return projection ? [projection] : [];
+            });
+          }
           projectionFrameRef.current = {
             canvasSize: snapshot.canvasSize,
             viewport: snapshot.viewport,

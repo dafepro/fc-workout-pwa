@@ -123,7 +123,10 @@ deterministic, distance-weighted response. The pond may be enlarged to 2.4× and
 mildly slows a ball without stopping it. The hammock starts at 1.4×, may be
 enlarged to 2.4×, and rocks both its fabric and the uncontrolled avatar it
 settles into its bed. The goalie follows tagged balls only along its bounded
-rail and resets that rail around a player-moved placement. The bumper remains
+rail and resets that rail around a player-moved placement. Its leading glove
+reaches in the direction of travel. The mini-goal net flexes once per new goal.
+Fast balls carry short streaks aligned with their motion even while spinning.
+Reduced motion removes these effects and keeps the score visible. The bumper remains
 visibly armed until contact, then springs once and launches tagged balls only
 along its rotated forward axis with a stronger impulse than the avatar kick cap;
 picker artwork never animates. Placed artwork, its hit target, and radial editor
@@ -208,14 +211,22 @@ connection screen blocks the frozen scene, explains paused play, and offers
 Reconnect and Back to Team. Transport interruptions retry automatically; terminal
 failures can request a fresh connection explicitly.
 
-Joystick is the default: pressing an open area anchors the stick there, with a
+At arrival, teammates can pass the three colored balls through numbered cone
+gates in either direction. Check marks show shared progress. Clearing all three
+opens a new round after three seconds. Unattended balls return to a clear
+starting spot after eight seconds at rest. This game grants no training credit
+or rewards. The camera starts wider on phones. A manual zoom choice survives
+resizing and full-screen changes.
+
+Joystick is the default. Pressing an open area anchors the stick there, with a
 60-pixel walk radius and a 20-pixel transition into sprint. Each pitch has a confined
 soccer ball and Burgundy/Gold scoreboard. A soft noon shadow remains directly
 below each ball, expanding and softening with height to make aerial timing
 readable. Burgundy wears the burgundy Matchday kit and sports glasses; Sage
 wears the teal Courtside set and open visor. Saffron wears a frog bucket hat,
 lightning frames and a watermelon jersey. Goals pause the ball, dissolve it, and
-fade it back in at midfield. Scores last only for the current room. Under bridges
+fade it back in at midfield. The scoring net flexes at the point of impact
+and ribbons mark the end that scored. Scores last only for the current room. Under bridges
 and furnishings, hidden character pixels use a grey silhouette with a pale rim;
 visible body parts keep their normal colors. Kicks use a full-body instep shot: left-foot plant, hip and shoulder turn,
 right-leg strike, a short hop, and a bent-knee landing on the shooting foot.

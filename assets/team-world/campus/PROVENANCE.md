@@ -1,6 +1,8 @@
 # Team campus assets
 
-App-owned content for `team-world-campus-v2`, refined September 17, 2026.
+App-owned content for `team-world-campus-v3`, with the passing court.
+
+The passing court, flexible markers, ball panels and pitch trim are original procedural art in `app/team-world/adapters/`. The court derives dimensions from the shared map. No additional downloaded models or textures are required.
 
 ## Reused sources
 

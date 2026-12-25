@@ -1,3 +1,4 @@
+import type { OverlayProjectionSnapshot } from "@canvas-physics/client";
 import type { Player } from "../domain/types";
 
 interface LoungePresenceParticipant {
@@ -17,6 +18,53 @@ export interface LoungeAvatarOverlay {
   position: Readonly<{ x: number; y: number }>;
   current: boolean;
   state: "current" | "active" | "bench";
+}
+
+export function createLoungeAvatarProjection(localID: string, deltaHz: number) {
+  const correctionWindowMs = 2_000 / deltaHz;
+  let last:
+    | {
+        screen: LoungeAvatarProjection["screen"];
+        viewport: OverlayProjectionSnapshot["viewport"];
+        movedAtMs: number;
+        dx: number;
+        dy: number;
+      }
+    | undefined;
+
+  return ({ entities, sampledAtMs, viewport }: OverlayProjectionSnapshot) => {
+    const index = entities.findIndex(({ entityId }) => entityId === localID);
+    const local = entities[index];
+    if (!local?.inViewport) {
+      last = undefined;
+      return entities;
+    }
+    const { screen } = local;
+    if (
+      !last ||
+      last.viewport.scale !== viewport.scale ||
+      last.viewport.offsetX !== viewport.offsetX ||
+      last.viewport.offsetY !== viewport.offsetY
+    ) {
+      last = { screen, viewport, movedAtMs: sampledAtMs, dx: 0, dy: 0 };
+      return entities;
+    }
+    const dx = screen.x - last.screen.x;
+    const dy = screen.y - last.screen.y;
+    if (dx === 0 && dy === 0) return entities;
+    // A late acknowledgement can briefly pull a still-held drag backwards.
+    if (
+      sampledAtMs - last.movedAtMs < correctionWindowMs &&
+      dx * last.dx + dy * last.dy < 0 &&
+      Math.hypot(dx, dy) < 0.5
+    ) {
+      const adjusted = entities.slice();
+      adjusted[index] = { ...local, screen: last.screen };
+      return adjusted;
+    }
+    last = { screen, viewport, movedAtMs: sampledAtMs, dx, dy };
+    return entities;
+  };
 }
 
 export function resolveLoungeAvatarOverlays({

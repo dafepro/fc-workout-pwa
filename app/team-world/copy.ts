@@ -44,7 +44,7 @@ export const worldCopy = {
   },
   navigation: {
     path: "Tap to travel · hold and steer · farther means faster",
-    joystick: "Drag any open spot to walk · past the ring to sprint",
+    joystick: "Drag to walk · past the ring to sprint",
     landing: "Landing first · your next destination is queued",
     complex: "That route is too complex. Try a nearer spot.",
     unreachable: "No walking route to that spot",
@@ -58,6 +58,14 @@ export const worldCopy = {
     name: "Courtyard lamp",
     on: "Turn courtyard lamp on",
     off: "Turn courtyard lamp off",
+    shortOn: "Lamp on",
+    shortOff: "Lamp off",
+  },
+  passing: {
+    title: "Passing gates",
+    prompt: "Pass between cones",
+    done: "All gates cleared!",
+    help: "Pass a colored ball between each pair of cones, in any order. Clear all three together. Unattended balls come back into play after a short break.",
   },
   soccer: {
     scoreboard: "Pitch score",

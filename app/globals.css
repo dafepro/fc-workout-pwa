@@ -5158,8 +5158,10 @@ h2 {
 
 .team-lounge__placed-item[data-cannon-fuse="true"]::before {
   position: absolute;
-  top: -0.3rem;
-  right: -0.15rem;
+  /* Wick tip at (144, 14) in the cannon's 192 × 112 viewBox. */
+  top: calc(50% - var(--lounge-item-art-height) * 0.375);
+  left: calc(50% + var(--lounge-item-art-width) * 0.25);
+  translate: -50% -50%;
   width: 0.72rem;
   height: 0.72rem;
   z-index: 2;

@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "mapId": "team-world-campus-v2",
+  "mapId": "team-world-campus-v3",
   "files": [
     {
       "role": "collision",
       "source": "app/team-world/world.json",
       "provenance": "assets/team-world/campus/PROVENANCE.md",
-      "bytes": 26679,
-      "sha256": "74de8d226dc32d96d7ad7c76b064af362f22af09fbc23c09ad887e6e31ee27a5",
-      "provenanceSha256": "ed9cac189ad0131f0b59fbde83681459018b2b53782718215dd0c07dfe17bc53"
+      "bytes": 27726,
+      "sha256": "1454ec263ad6b253d3b3f4fe3446261906c2448698997ee1f6276b2d35b40814",
+      "provenanceSha256": "1df555939733f27a40e041686261119cdb7ffd3f7797e3dba6731448d3a3b2fe"
     },
     {
       "role": "campus",
@@ -23,7 +23,7 @@
       },
       "bytes": 2079524,
       "sha256": "c97c5210a660184c4612b34e566e70c177886de29e4d316cbecf8e1ee363f450",
-      "provenanceSha256": "ed9cac189ad0131f0b59fbde83681459018b2b53782718215dd0c07dfe17bc53",
+      "provenanceSha256": "1df555939733f27a40e041686261119cdb7ffd3f7797e3dba6731448d3a3b2fe",
       "meshes": 49,
       "triangles": 28002,
       "textureBytes": 69643
@@ -39,7 +39,7 @@
       },
       "bytes": 438928,
       "sha256": "dd728e1f9c7ea690cb4c75719d6e2561f8324d8232b76dba0114b1afb47f9461",
-      "provenanceSha256": "ed9cac189ad0131f0b59fbde83681459018b2b53782718215dd0c07dfe17bc53",
+      "provenanceSha256": "1df555939733f27a40e041686261119cdb7ffd3f7797e3dba6731448d3a3b2fe",
       "meshes": 5,
       "triangles": 8052,
       "textureBytes": 0
@@ -55,7 +55,7 @@
       },
       "bytes": 174488,
       "sha256": "c16894c9afde3eafc74912f476eb3733c5ba63cea47ad2a9a2c91e54595dc3d6",
-      "provenanceSha256": "ed9cac189ad0131f0b59fbde83681459018b2b53782718215dd0c07dfe17bc53",
+      "provenanceSha256": "1df555939733f27a40e041686261119cdb7ffd3f7797e3dba6731448d3a3b2fe",
       "meshes": 13,
       "triangles": 4264,
       "textureBytes": 0
@@ -88,5 +88,5 @@
       "textureBytes": 0
     }
   ],
-  "releaseDigest": "75ceddf6763be5222b2dfaaef119e31a8456d77dd304da5f84e5d54c90b6c84f"
+  "releaseDigest": "80a8bfb206a59d7fbee5d98c8c86d20bdcc5f00b2d5d4861efd35d83b8c4fb2b"
 }

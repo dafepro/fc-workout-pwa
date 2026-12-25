@@ -5,8 +5,36 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LoungeItemArt } from "./LoungeItemArt";
+import { compositeLoungeItems } from "./lounge-items";
 
 describe("LoungeItemArt", () => {
+  it("uses the same static football models in the picker and moves only a placed keeper", () => {
+    const keeper = compositeLoungeItems.find(
+      ({ id }) => id === "robot-goalie",
+    )!;
+    const goal = compositeLoungeItems.find(({ id }) => id === "mini-goal")!;
+    const moving = { ...keeper, keeperLean: 1 };
+    const { container, rerender } = render(
+      <LoungeItemArt item={moving} presentation="picker" />,
+    );
+    const keeperPose = () => container.querySelector(".lounge-football-keeper");
+    expect(screen.getByRole("img", { name: keeper.label })).toBeVisible();
+    expect(keeperPose()).toHaveAttribute("data-lean", "0");
+    rerender(<LoungeItemArt item={moving} playBehaviorAnimation decorative />);
+    expect(keeperPose()).toHaveAttribute("data-lean", "1");
+    rerender(
+      <LoungeItemArt
+        item={{ ...moving, keeperLean: -1 }}
+        playBehaviorAnimation
+        decorative
+      />,
+    );
+    expect(keeperPose()).toHaveAttribute("data-lean", "-1");
+    rerender(<LoungeItemArt item={goal} presentation="picker" />);
+    const goalIcon = screen.getByRole("img", { name: goal.label });
+    expect(goalIcon.querySelector(".lounge-football-net")).toBeInTheDocument();
+    expect(goalIcon.querySelector(".lounge-football-net--scored")).toBeNull();
+  });
   it("renders independent duck sprites over the pond using replicated flock motion", () => {
     const { container } = render(
       <LoungeItemArt
